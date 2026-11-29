@@ -8,8 +8,6 @@ export extern "C++" namespace Trinex::Refl
 	trinex_reflect()
 	class trinex_api NativeFunction : public Function
 	{
-		trinex_reflection_body();
-
 	public:
 		using Address = void (*)();
 

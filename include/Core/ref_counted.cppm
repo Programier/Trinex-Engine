@@ -7,12 +7,10 @@ export import Trinex.Core.ETL;
 export namespace Trinex
 {
 	struct WeakEntry;
-	
+
 	trinex_reflect()
 	class trinex_api RefCounted
 	{
-		trinex_reflection_body();
-
 	private:
 		mutable u32 m_ref_count  = 1;
 		mutable u32 m_weak_index = 0xFFFFFFFF;

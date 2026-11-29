@@ -1,5 +1,7 @@
-import Trinex.Core.Reflection;
+module Trinex.Core.Reflection;
 import Trinex.Core.Math;
+import Trinex.Core.LifeCycle;
+import :Generated;
 
 extern "C++"
 {
@@ -211,7 +213,7 @@ extern "C++"
 		} // namespace Native
 
 		template<typename T>
-		static Type* type_of_internal(Name name)
+		static Type* resolve_type_internal(Name name)
 		{
 			static Native::TypeVTable<T, Type::VTable> vtable;
 			static Type type(name, sizeof(T), alignof(T), 0, &vtable, Object::root());
@@ -219,107 +221,128 @@ extern "C++"
 		}
 
 		template<>
-		trinex_api Type* TypeOf<void>::resolve()
+		struct trinex_export ReflectionResolver<void>
 		{
-			static Type::VTable vtable;
-			static Type type("void", 0, 1, Type::IsNative | Type::IsTriviallyCopyable | Type::IsTriviallyDestructible, &vtable,
-			                 Object::root());
-			return &type;
-		}
+			static Type* resolve_type()
+			{
+				static Type::VTable vtable;
+				static Type type("void", 0, 1, Type::IsNative | Type::IsTriviallyCopyable | Type::IsTriviallyDestructible,
+				                 &vtable, Object::root());
+				return &type;
+			}
+		};
 
 		template<>
-		trinex_api Type* TypeOf<bool>::resolve()
+		struct trinex_export ReflectionResolver<bool>
 		{
-			return type_of_internal<bool>("bool");
-		}
+			static Type* resolve_type() { return resolve_type_internal<bool>("bool"); }
+		};
 
 		template<>
-		trinex_api Type* TypeOf<String>::resolve()
+		struct trinex_export ReflectionResolver<String>
 		{
-			return type_of_internal<String>("String");
-		}
+			static Type* resolve_type() { return resolve_type_internal<String>("String"); }
+		};
 
 		template<>
-		trinex_api Type* TypeOf<Vec2u>::resolve()
+		struct trinex_export ReflectionResolver<Vec2u>
 		{
-			return type_of_internal<Vec2u>("Vec2u");
-		}
+			static Type* resolve_type() { return resolve_type_internal<Vec2u>("Vec2u"); }
+		};
 
 		template<>
-		trinex_api Type* TypeOf<i8>::resolve()
+		struct trinex_export ReflectionResolver<i8>
 		{
-			return type_of_internal<i8>("i8");
-		}
+			static Type* resolve_type() { return resolve_type_internal<i8>("i8"); }
+		};
 
 		template<>
-		trinex_api Type* TypeOf<u8>::resolve()
+		struct trinex_export ReflectionResolver<u8>
 		{
-			return type_of_internal<u8>("u8");
-		}
+			static Type* resolve_type() { return resolve_type_internal<u8>("u8"); }
+		};
 
 		template<>
-		trinex_api Type* TypeOf<i16>::resolve()
+		struct trinex_export ReflectionResolver<i16>
 		{
-			return type_of_internal<i16>("i16");
-		}
+			static Type* resolve_type() { return resolve_type_internal<i16>("i16"); }
+		};
 
 		template<>
-		trinex_api Type* TypeOf<u16>::resolve()
+		struct trinex_export ReflectionResolver<u16>
 		{
-			return type_of_internal<u16>("u16");
-		}
+			static Type* resolve_type() { return resolve_type_internal<u16>("u16"); }
+		};
 
 		template<>
-		trinex_api Type* TypeOf<i32>::resolve()
+		struct trinex_export ReflectionResolver<i32>
 		{
-			return type_of_internal<i32>("i32");
-		}
+			static Type* resolve_type() { return resolve_type_internal<i32>("i32"); }
+		};
 
 		template<>
-		trinex_api Type* TypeOf<u32>::resolve()
+		struct trinex_export ReflectionResolver<u32>
 		{
-			return type_of_internal<u32>("u32");
-		}
+			static Type* resolve_type() { return resolve_type_internal<u32>("u32"); }
+		};
 
 		template<>
-		trinex_api Type* TypeOf<i64>::resolve()
+		struct trinex_export ReflectionResolver<i64>
 		{
-			return type_of_internal<i64>("i64");
-		}
+			static Type* resolve_type() { return resolve_type_internal<i64>("i64"); }
+		};
 
 		template<>
-		trinex_api Type* TypeOf<u64>::resolve()
+		struct trinex_export ReflectionResolver<u64>
 		{
-			return type_of_internal<u64>("u64");
-		}
+			static Type* resolve_type() { return resolve_type_internal<u64>("u64"); }
+		};
 
 		template<>
-		trinex_api Type* TypeOf<f32>::resolve()
+		struct trinex_export ReflectionResolver<f32>
 		{
-			return type_of_internal<f32>("f32");
-		}
+			static Type* resolve_type() { return resolve_type_internal<f32>("f32"); }
+		};
 
 		template<>
-		trinex_api Type* TypeOf<f64>::resolve()
+		struct trinex_export ReflectionResolver<f64>
 		{
-			return type_of_internal<f64>("f64");
-		}
+			static Type* resolve_type() { return resolve_type_internal<f64>("f64"); }
+		};
 
-		// trinex_on_register()
-		// {
-		// 	TypeOf<bool>::resolve();
-		// 	TypeOf<String>::resolve();
-		// 	TypeOf<Vec2u>::resolve();
-		// 	TypeOf<i8>::resolve();
-		// 	TypeOf<u8>::resolve();
-		// 	TypeOf<i16>::resolve();
-		// 	TypeOf<u16>::resolve();
-		// 	TypeOf<i32>::resolve();
-		// 	TypeOf<u32>::resolve();
-		// 	TypeOf<i64>::resolve();
-		// 	TypeOf<u64>::resolve();
-		// 	TypeOf<f32>::resolve();
-		// 	TypeOf<f64>::resolve();
-		// }
+		template trinex_export Type* TypeOf<void>::resolve();
+		template trinex_export Type* TypeOf<bool>::resolve();
+		template trinex_export Type* TypeOf<String>::resolve();
+		template trinex_export Type* TypeOf<Vec2u>::resolve();
+
+		template trinex_export Type* TypeOf<i8>::resolve();
+		template trinex_export Type* TypeOf<u8>::resolve();
+		template trinex_export Type* TypeOf<i16>::resolve();
+		template trinex_export Type* TypeOf<u16>::resolve();
+		template trinex_export Type* TypeOf<i32>::resolve();
+		template trinex_export Type* TypeOf<u32>::resolve();
+		template trinex_export Type* TypeOf<i64>::resolve();
+		template trinex_export Type* TypeOf<u64>::resolve();
+
+		template trinex_export Type* TypeOf<f32>::resolve();
+		template trinex_export Type* TypeOf<f64>::resolve();
+
+		trinex_on_register()
+		{
+			type_of<void>();
+			type_of<bool>();
+			type_of<String>();
+			type_of<Vec2u>();
+			type_of<i8>();
+			type_of<u8>();
+			type_of<i16>();
+			type_of<u16>();
+			type_of<i32>();
+			type_of<u32>();
+			type_of<i64>();
+			type_of<u64>();
+			type_of<f32>();
+			type_of<f64>();
+		}
 	} // namespace Trinex::Refl
 }

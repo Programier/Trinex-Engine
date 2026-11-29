@@ -9,8 +9,6 @@ export extern "C++" namespace Trinex::Refl
 	trinex_reflect()
 	class trinex_api FunctionSet : public Object
 	{
-		trinex_reflection_body();
-
 	private:
 		Array<Ref<Function>> m_functions;
 

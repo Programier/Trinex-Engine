@@ -58,10 +58,5 @@ extern "C++"
 
 			return m_type->resolve(base);
 		}
-
-		trinex_api Type* const_type_of(Type* type)
-		{
-			return ConstType::from(type);
-		}
 	} // namespace Trinex::Refl
 }

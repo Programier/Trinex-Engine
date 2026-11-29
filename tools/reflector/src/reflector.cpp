@@ -53,13 +53,6 @@ namespace Reflector
 		int (Reflector::*action)(std::span<std::string_view>);
 	};
 
-	static fs::path generated_header_path(const fs::path& output, const fs::path& header)
-	{
-		auto path = output / "modules" / header;
-		path.replace_extension(".generated.cppm");
-		return path;
-	}
-
 	static fs::path generated_source_path(const fs::path& output, const fs::path& header)
 	{
 		auto path = output / "src" / header;
@@ -125,27 +118,17 @@ namespace Reflector
 		return 0;
 	}
 
-	int Reflector::on_files(std::span<std::string_view> args, bool external)
+	int Reflector::on_module_files(std::span<std::string_view> args)
 	{
 		for (int i = 0, count = static_cast<int>(args.size()); i < count; ++i)
 		{
 			if (args[i].starts_with('-'))
 				return i;
 
-			m_files.emplace_back(args[i], external);
+			m_files.emplace_back(args[i]);
 		}
 
 		return args.size();
-	}
-
-	int Reflector::on_module_files(std::span<std::string_view> args)
-	{
-		return on_files(args, false);
-	}
-
-	int Reflector::on_external(std::span<std::string_view> args)
-	{
-		return on_files(args, true);
 	}
 
 	int Reflector::on_root(std::span<std::string_view> args)
@@ -169,7 +152,6 @@ namespace Reflector
 		const CommandLineBinding bindings[] = {
 		        {"--output", "-o", &Reflector::on_output_dir},
 		        {"--files", "-f", &Reflector::on_module_files},
-		        {"--external", "-e", &Reflector::on_external},
 		        {"--root", "-r", &Reflector::on_root},
 		        {"--help", "-h", &Reflector::on_help},
 		};
@@ -259,7 +241,6 @@ namespace Reflector
 			CompileRequest request;
 			request.source    = file.path;
 			request.header    = fs::relative(file.path, m_root);
-			request.external  = file.external;
 			request.size      = fs::file_size(file.path);
 			request.timestamp = fs::last_write_time(file.path).time_since_epoch().count();
 			m_requests.push_back(std::move(request));
@@ -339,9 +320,6 @@ namespace Reflector
 			}
 			else
 			{
-				if (!remove_generated_file(generated_header_path(m_output, path)))
-					return false;
-
 				if (!remove_generated_file(generated_source_path(m_output, path)))
 					return false;
 
@@ -470,13 +448,9 @@ namespace Reflector
 	{
 		for (const ModuleInfo& info : m_modules)
 		{
-			const fs::path header = generated_header_path(m_output, info.request->header);
-			if ((info.request->outdated || !fs::exists(header)) && !generate_header(header, info.module))
-				return false;
-
 			const fs::path source = generated_source_path(m_output, info.request->header);
-			if (!info.request->external && (info.request->outdated || !fs::exists(source))
-			    && !generate_source(source, info.module))
+
+			if ((info.request->outdated || !fs::exists(source) || true) && !generate_source(source, info.module))
 				return false;
 		}
 		return true;
@@ -493,7 +467,7 @@ namespace Reflector
 			return nullptr;
 		}
 
-		if (it->size != size || it->timestamp != timestamp)
+		if (it->size != size || it->timestamp != timestamp || true)
 		{
 			m_type_index.remove_module(path.string());
 			it->outdated = true;

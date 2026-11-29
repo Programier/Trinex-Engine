@@ -1,14 +1,12 @@
 export module Trinex.Core.Reflection:ConstType;
 export import :Type;
-//import :Reflection;
+export import :Of;
 
 export extern "C++" namespace Trinex::Refl
 {
 	trinex_reflect()
 	class trinex_api ConstType : public Type
 	{
-		trinex_reflection_body();
-
 	private:
 		Ref<Type> m_type;
 
@@ -22,5 +20,15 @@ export extern "C++" namespace Trinex::Refl
 
 		Class* reflection() const override { return class_of<ConstType>(); }
 		inline Type* type() const { return m_type.value(); }
+	};
+
+	template<typename T>
+	struct TypeOf<const T>
+	{
+		static Type* resolve()
+		{
+			static Type* const result = ConstType::from(Refl::type_of<T>());
+			return result;
+		}
 	};
 } // namespace Trinex::Refl

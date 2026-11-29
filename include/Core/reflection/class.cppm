@@ -7,8 +7,6 @@ export extern "C++" namespace Trinex::Refl
 	trinex_reflect()
 	class trinex_api Class final : public Struct
 	{
-		trinex_reflection_body();
-
 	public:
 		class VTable : public Struct::VTable
 		{

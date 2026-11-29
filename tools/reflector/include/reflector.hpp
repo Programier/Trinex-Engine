@@ -17,7 +17,6 @@ namespace Reflector
 		std::uint64_t timestamp      = 0;
 		std::uint64_t size           = 0;
 
-		bool external : 1  = false;
 		bool completed : 1 = false;
 		bool outdated : 1  = false;
 	};
@@ -25,7 +24,6 @@ namespace Reflector
 	struct FileInfo
 	{
 		std::filesystem::path path;
-		bool external = false;
 	};
 
 	struct ModuleInfo
@@ -60,8 +58,6 @@ namespace Reflector
 		int on_help(std::span<std::string_view> args);
 		int on_output_dir(std::span<std::string_view> args);
 		int on_module_files(std::span<std::string_view> args);
-		int on_files(std::span<std::string_view> args, bool external);
-		int on_external(std::span<std::string_view> args);
 		int on_root(std::span<std::string_view> args);
 
 		bool init(std::span<std::string_view> args);

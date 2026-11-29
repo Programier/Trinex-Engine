@@ -191,7 +191,7 @@ namespace Reflector
 
 			if (object->is_a(ObjectKind::Class))
 			{
-				writer->write("type_of<$0>()", object);
+				writer->write("type_of<$0>()", ResolvedPathOf(object));
 			}
 			else
 			{
@@ -430,18 +430,26 @@ namespace Reflector
 		if (object->is_a(ObjectKind::Module))
 			return;
 
-		const bool is_class = object->is_a(ObjectKind::Class);
+		// Injection
+		for (Object* child : object->objects)
+		{
+			auto id = reinterpret_cast<std::uintptr_t>(child);
 
+			if (child->is_a(ObjectKind::Property) || child->is_a(ObjectKind::Function))
+			{
+				writer->write("template struct Injector::Access");
+				writer->line("<Injector::ID<$0>, Injector::Value<&$1::$2>>;\n", id, ResolvedPathOf(object), child->name);
+			}
+			else if (child->is_a(ObjectKind::Class) || child->is_a(ObjectKind::Enum) || child->is_a(ObjectKind::EnumStruct))
+			{
+				writer->write("template struct Injector::Access");
+				writer->line("<Injector::ID<$0>, $1::$2>;\n", id, ResolvedPathOf(object), child->name);
+			}
+		}
+
+		// Accessor
 		writer->line("// Accessor for $0", object);
-		if (is_class)
-		{
-			writer->line("template<>");
-			writer->line("struct Accessor<$0>", ResolvedPathOf(object));
-		}
-		else
-		{
-			writer->line("struct Accessor_$0", reinterpret_cast<std::uintptr_t>(object));
-		}
+		writer->line("struct Accessor_$0", reinterpret_cast<std::uintptr_t>(object));
 
 		writer->line("{");
 		{
@@ -449,10 +457,11 @@ namespace Reflector
 
 			for (Object* child : object->objects)
 			{
+				auto id = reinterpret_cast<std::uintptr_t>(child);
+
 				if (child->is_a(ObjectKind::Property))
 				{
-					writer->write("static constexpr auto $0 = &", ResolvedNameOf(child));
-					writer->line("$0::$1;", ResolvedPathOf(object), child->name);
+					writer->line("static constexpr auto $0 = load(Injector::ID<$1>{});", ResolvedNameOf(child), id);
 				}
 				else if (auto function = dynamic_cast<Function*>(child))
 				{
@@ -497,20 +506,13 @@ namespace Reflector
 						writer->line("(&$0::$1);", ResolvedPathOf(object), child->name);
 					}
 				}
-				else if (child->is_a(ObjectKind::Class) || child->is_a(ObjectKind::Enum))
+				else if (child->is_a(ObjectKind::Class) || child->is_a(ObjectKind::Enum) || child->is_a(ObjectKind::EnumStruct))
 				{
-					writer->write("using $0 = ", child->name);
-					writer->line("$0::$1;", ResolvedPathOf(object), child->name);
+					writer->line("using $0 = decltype(load(Injector::ID<$1>{}))::type;", child->name, id);
 				}
 			}
 		}
 		writer->line("};\n");
-
-		if (is_class)
-		{
-			writer->write("using Accessor_$0", reinterpret_cast<std::uintptr_t>(object));
-			writer->line(" = Accessor<$0>;\n", ResolvedPathOf(object));
-		}
 	}
 
 	static void generate_function_sets(CodeWriter* writer, const Scope* object)
@@ -697,73 +699,79 @@ namespace Reflector
 	static void generate_class(CodeWriter* writer, const Class* object)
 	{
 		writer->line("template<>");
-		writer->line("trinex_export Struct* StructOf<$0>::resolve()", ResolvedPathOf(object));
+		writer->line("struct trinex_export ReflectionResolver<$0>", ResolvedPathOf(object));
 		writer->line("{");
 		{
-			auto indent = writer->scope();
-			writer->line("using This = $0;\n", ResolvedPathOf(object));
-
-			writer->line("constexpr bool is_ref_counted = etl::is_base_of_v<::Trinex::RefCounted, This>;");
-			writer->line("using StructVTable = Native::StructVTable<This, Struct::VTable>;");
-			writer->line("using ClassVTable = Native::ClassVTable<This, Class::VTable>;\n");
-
-			writer->line("using VTable = etl::conditional_t<is_ref_counted, ClassVTable, StructVTable>;");
-			writer->line("using Result = etl::conditional_t<is_ref_counted, Class, Struct>;\n");
-
-			writer->line("static Ref<Result> result = []");
-			writer->line("{");
+			auto scope = writer->scope();
+			writer->line("static Struct* resolve_struct()\n{");
 			{
 				auto indent = writer->scope();
+				writer->line("using This = $0;\n", ResolvedPathOf(object));
 
-				writer->line("auto bases = Native::gather_reflections<Array<Ref<Struct>>, This::Bases>([]<typename T>");
+				writer->line("constexpr bool is_ref_counted = etl::is_base_of_v<::Trinex::RefCounted, This>;");
+				writer->line("using StructVTable = Native::StructVTable<This, Struct::VTable>;");
+				writer->line("using ClassVTable = Native::ClassVTable<This, Class::VTable>;\n");
+
+				writer->line("using VTable = etl::conditional_t<is_ref_counted, ClassVTable, StructVTable>;");
+				writer->line("using Result = etl::conditional_t<is_ref_counted, Class, Struct>;\n");
+
+				writer->line("static Ref<Result> result = []");
 				writer->line("{");
 				{
-					auto scope = writer->scope();
-					writer->line("return retain_ref(struct_of<T>());");
+					auto indent = writer->scope();
+
+					writer->line("auto bases = Native::gather_reflections<Array<Ref<Struct>>>([]<typename T>");
+					writer->line("{");
+					{
+						auto scope = writer->scope();
+						writer->line("return retain_ref(struct_of<T>());");
+					}
+					writer->line("});\n");
+
+					writer->line("static VTable vtable;");
+					writer->line(
+					        "return Ref<Result>::make(\"$0\", sizeof(This), alignof(This), Type::IsNative, etl::move(bases), "
+					        "&vtable, $1);",
+					        object->name, ReflectionOf(object->owner));
 				}
-				writer->line("});\n");
+				writer->line("}();\n");
 
-				writer->line("static VTable vtable;");
-				writer->line("return Ref<Result>::make(\"$0\", sizeof(This), alignof(This), Type::IsNative, etl::move(bases), "
-				             "&vtable, $1);",
-				             object->name, ReflectionOf(object->owner));
+				writer->line("return result.value();");
 			}
-			writer->line("}();\n");
+			writer->line("}\n");
 
-			writer->line("return result.value();");
-		}
-		writer->line("}\n");
-
-		writer->line("template<>");
-		writer->line("trinex_export Class* ClassOf<$0>::resolve()", ResolvedPathOf(object));
-		writer->line("{");
-		{
-			auto indent = writer->scope();
-			writer->line("if constexpr (etl::is_base_of_v<Trinex::RefCounted, $0>)", ResolvedPathOf(object));
-			writer->line("{");
+			writer->line("static Class* resolve_class()\n{");
 			{
 				auto indent = writer->scope();
-				writer->line("return static_cast<Class*>(struct_of<$0>());", ResolvedPathOf(object));
+				writer->line("if constexpr (etl::is_base_of_v<Trinex::RefCounted, $0>)", ResolvedPathOf(object));
+				writer->line("{");
+				{
+					auto indent = writer->scope();
+					writer->line("return static_cast<Class*>(resolve_struct());");
+				}
+				writer->line("}");
+				writer->line("else");
+				writer->line("{");
+				{
+					auto indent = writer->scope();
+					writer->line("return nullptr;");
+				}
+				writer->line("}");
 			}
-			writer->line("}");
-			writer->line("else");
-			writer->line("{");
+			writer->line("}\n");
+
+			writer->line("static Type* resolve_type()\n{");
 			{
 				auto indent = writer->scope();
-				writer->line("return nullptr;");
+				writer->line("return resolve_struct();");
 			}
 			writer->line("}");
 		}
-		writer->line("}\n");
+		writer->line("};\n");
 
-		writer->line("template<>");
-		writer->line("trinex_export Type* TypeOf<$0>::resolve()", object);
-		writer->line("{");
-		{
-			auto indent = writer->scope();
-			writer->line("return struct_of<$0>();", object);
-		}
-		writer->line("}\n");
+		writer->line("template trinex_export Type* TypeOf<$0>::resolve();", ResolvedPathOf(object));
+		writer->line("template trinex_export Struct* StructOf<$0>::resolve();", ResolvedPathOf(object));
+		writer->line("template trinex_export Class* ClassOf<$0>::resolve();\n", ResolvedPathOf(object));
 	}
 
 	static void generate_reflection(CodeWriter* writer, const Scope* scope)
@@ -819,103 +827,27 @@ namespace Reflector
 		}
 	}
 
-	static void generate_reflection_annotation(CodeWriter* writer, const Module* module, const Class* instance)
-	{
-		if (instance->body_line == 0)
-			return;
-
-		writer->line("#define trinex_reflection_$0_$1 \\", ObjectIDOf(module), instance->body_line);
-		{
-			auto scope = writer->scope();
-
-			writer->line("private: \\");
-			{
-				auto scope = writer->scope();
-				//writer->line("friend class ::Trinex::Refl::Binder<$0>; \\", instance->name);
-				//writer->write("[[no_unique_address]] ::Trinex::Refl::Binder<$0> ", instance->name);
-				//writer->line("m_triner_reflection_binder_$0 = this; \\", instance->body_line);
-			}
-
-			writer->line("public: \\");
-			{
-				auto scope = writer->scope();
-
-				if (instance->bases.size() == 1)
-				{
-					writer->line("using Super = $0; \\", instance->bases[0].type.name);
-				}
-
-				writer->line("using Bases = ::Trinex::Refl::TypeList<$0>; \\", BaseClassesOf(instance));
-				writer->line("using This = $0; \\", instance->name);
-				writer->line("friend struct ::Trinex::Refl::Accessor<$0>", instance->name);
-			}
-		}
-	}
-
-	static void generate_reflection_annotations(CodeWriter* writer, const Module* module, const Object* object)
-	{
-		switch (object->kind())
-		{
-			case ObjectKind::Class: generate_reflection_annotation(writer, module, object->as<Class>()); break;
-			default: break;
-		}
-
-		if (auto scope = dynamic_cast<const Scope*>(object))
-		{
-			for (const Object* child : scope->objects)
-			{
-				generate_reflection_annotations(writer, module, child);
-			}
-		}
-	}
-
-	static bool generate_header(CodeWriter* writer, const Module* module)
-	{
-		write_generated_header(writer);
-
-		writer->line("export module $0$1Reflection;", module->name, module->name.find(':') == std::string_view::npos ? ":" : ".");
-		writer->line();
-
-		return true;
-
-		writer->line("#undef trinex_reflection_body");
-		writer->line("#define trinex_reflection_body(...) trinex_concat(trinex_concat(trinex_reflection_file_id, _), __LINE__)");
-		writer->line();
-
-		writer->line("#ifdef trinex_reflection_file_id");
-		writer->line("#undef trinex_reflection_file_id");
-		writer->line("#endif\n");
-
-		writer->line("#define trinex_reflection_file_id trinex_reflection_$0", ObjectIDOf(module));
-
-		generate_reflection_annotations(writer, module, module);
-		return true;
-	}
-
 	static bool generate_source(CodeWriter* writer, const Module* module)
 	{
 		write_generated_header(writer);
 
-		return true;
 		if (is_object_empty(module))
 			return true;
 
-		std::string_view name = std::string_view(module->name).substr(0, std::string_view(module->name).find(':'));
-
-		auto import = [writer, name](std::string_view module) {
-			if (module != name)
+		auto import = [writer](std::string_view module) {
+			if (module != "Trinex.Core.Reflection")
 			{
 				writer->line("import $0;", module);
 			}
 		};
 
-		writer->line("module;");
-		writer->line("#include <Core/reflection/generated.hpp>");
-		writer->line("module $0;", name);
+		writer->line("module Trinex.Core.Reflection;");
+		import(std::string_view(module->name).substr(0, std::string_view(module->name).find(':')));
 		import("Trinex.Core.RefCounted");
 		import("Trinex.Core.ETL");
 		import("Trinex.Core.Reflection");
 		import("Trinex.Core.LifeCycle");
+		import(":Generated");
 		writer->line();
 
 		writer->line("namespace Trinex::Refl");
@@ -971,18 +903,6 @@ namespace Reflector
 		}
 
 		return true;
-	}
-
-	bool generate_header(fs::path path, const Module* module)
-	{
-		CodeWriter header;
-
-		if (!generate_header(&header, module))
-		{
-			return false;
-		}
-
-		return save_generated_file(path, &header);
 	}
 
 	bool generate_source(fs::path path, const Module* module)

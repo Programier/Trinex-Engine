@@ -2,7 +2,8 @@ module Trinex.Core.RefCounted;
 
 import Trinex.Core.Assert;
 import Trinex.Core.ETL;
-
+import Trinex.Core.Reflection;
+        
 namespace Trinex
 {
 	struct WeakEntry

@@ -7,8 +7,6 @@ export extern "C++" namespace Trinex::Refl
 	trinex_reflect()
 	class trinex_api Function : public Object
 	{
-		trinex_reflection_body();
-
 	public:
 		using Invoker = void (*)(void*, const Function*);
 
@@ -71,7 +69,8 @@ export extern "C++" namespace Trinex::Refl
 			Assert::verify(has_signature<Args...>(), "Function signature does not match invocation arguments");
 
 			if constexpr (!etl::is_void_v<Ret>)
-				Assert::verify(m_result && m_result->type() == type_of<Ret>(), "Function result type does not match invocation return type");
+				Assert::verify(m_result && m_result->type() == type_of<Ret>(),
+				               "Function result type does not match invocation return type");
 
 			etl::InvokeContext<Ret, Args...> context(static_cast<Args&&>(args)...);
 			m_invoker(context, this);

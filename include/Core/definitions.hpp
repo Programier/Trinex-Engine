@@ -273,7 +273,6 @@
 // Reflection
 // ============================================================
 
-#define trinex_reflection_body(...)
 #define trinex_reflect(...)
 #define trinex_function(...)
 #define trinex_property(...)

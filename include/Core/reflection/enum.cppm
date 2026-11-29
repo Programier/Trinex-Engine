@@ -14,8 +14,6 @@ export extern "C++" namespace Trinex::Refl
 	trinex_reflect()
 	class trinex_api Enum : public Type
 	{
-		trinex_reflection_body();
-
 	public:
 		struct VTable : public Type::VTable
 		{

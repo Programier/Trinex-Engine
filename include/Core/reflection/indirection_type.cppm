@@ -1,14 +1,12 @@
 export module Trinex.Core.Reflection:IndirectionType;
 export import :Type;
-//import :Reflection;
+import :Of;
 
 export extern "C++" namespace Trinex::Refl
 {
 	trinex_reflect()
 	class trinex_api IndirectionType : public Type
 	{
-		trinex_reflection_body();
-
 	public:
 		struct VTable : public Type::VTable
 		{
@@ -28,5 +26,35 @@ export extern "C++" namespace Trinex::Refl
 		Class* reflection() const override { return class_of<IndirectionType>(); }
 
 		inline Type* type() const { return m_type.value(); }
+	};
+
+	template<typename T>
+	struct TypeOf<T*>
+	{
+		static Type* resolve()
+		{
+			static Type* const result = IndirectionType::from(Refl::type_of<T>());
+			return result;
+		}
+	};
+
+	template<typename T>
+	struct TypeOf<T&>
+	{
+		static Type* resolve()
+		{
+			static Type* const result = IndirectionType::from(Refl::type_of<T>());
+			return result;
+		}
+	};
+
+	template<typename T>
+	struct TypeOf<T&&>
+	{
+		static Type* resolve()
+		{
+			static Type* const result = IndirectionType::from(Refl::type_of<T>(), true);
+			return result;
+		}
 	};
 } // namespace Trinex::Refl

@@ -9,8 +9,6 @@ export extern "C++" namespace Trinex::Refl
 	trinex_reflect()
 	class trinex_api Property : public Object
 	{
-		trinex_reflection_body();
-
 	public:
 		enum Flags : u64
 		{

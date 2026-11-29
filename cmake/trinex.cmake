@@ -6,25 +6,6 @@ function(trinex_link_libraries target)
     endif()
 
     target_link_libraries(${target} ${ARGN})
-
-    set(scope PRIVATE)
-    set(keyword)
-    foreach(library ${ARGN})
-        if(library STREQUAL "PUBLIC" OR library STREQUAL "PRIVATE" OR library STREQUAL "INTERFACE")
-            set(scope ${library})
-        elseif(library STREQUAL "debug" OR library STREQUAL "optimized" OR library STREQUAL "general")
-            set(keyword ${library})
-        elseif(keyword)
-            set(keyword)
-        elseif(TARGET ${library})
-            get_property(modules TARGET ${library} PROPERTY INTERFACE_TRINEX_REFLECTION_MODULES)
-            _trinex_add_reflection_modules(${target} TRINEX_REFLECTION_EXTERNAL_MODULES ${modules})
-
-            if(scope STREQUAL "PUBLIC" OR scope STREQUAL "INTERFACE")
-                _trinex_add_reflection_modules(${target} INTERFACE_TRINEX_REFLECTION_MODULES ${modules})
-            endif()
-        endif()
-    endforeach()
 endfunction()
 
 function(trinex_link_directories target)
@@ -91,9 +72,6 @@ function(trinex_sources target)
             endforeach()
 
             _trinex_add_reflection_modules(${target} TRINEX_REFLECTION_MODULES ${reflection_modules})
-            if(scope STREQUAL "PUBLIC")
-                _trinex_add_reflection_modules(${target} INTERFACE_TRINEX_REFLECTION_MODULES ${reflection_modules})
-            endif()
         endif()
     endforeach()
 endfunction()
@@ -184,41 +162,25 @@ function(_trinex_configure_reflection target)
     get_property(external_modules TARGET ${target} PROPERTY TRINEX_REFLECTION_EXTERNAL_MODULES)
 
     set(reflection_sources)
-    set(generated_modules)
 
     foreach(module IN LISTS source_modules)
         file(RELATIVE_PATH relative_path "${ARG_ROOT}" "${module}")
         string(REGEX REPLACE "\\.cppm$" ".generated.cpp" generated_source "${relative_path}")
-        string(REGEX REPLACE "\\.cppm$" ".generated.cppm" generated_module "${relative_path}")
         list(APPEND reflection_sources "${ARG_OUTPUT}/src/${generated_source}")
-        list(APPEND generated_modules "${ARG_OUTPUT}/modules/${generated_module}")
     endforeach()
 
     list(REMOVE_DUPLICATES reflection_sources)
-    list(REMOVE_DUPLICATES generated_modules)
 
     file(MAKE_DIRECTORY "${ARG_OUTPUT}")
     set(manifest "${ARG_OUTPUT}/manifest.txt")
-    set(manifest_template "${CMAKE_CURRENT_BINARY_DIR}/reflection-manifests/${target}.txt")
     set(manifest_content "--root\n${ARG_ROOT}\n--output\n${ARG_OUTPUT}\n--files\n")
     foreach(module IN LISTS source_modules)
         string(APPEND manifest_content "${module}\n")
     endforeach()
-    string(APPEND manifest_content "--external\n")
     foreach(module IN LISTS external_modules)
         string(APPEND manifest_content "${module}\n")
     endforeach()
-    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/reflection-manifests")
-    file(GENERATE OUTPUT "${manifest_template}" CONTENT "${manifest_content}")
-
-    add_custom_command(
-        OUTPUT "${manifest}"
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${ARG_OUTPUT}"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${manifest_template}" "${manifest}"
-        DEPENDS "${manifest_template}"
-        COMMENT "Generating ${target} reflection manifest"
-        VERBATIM
-    )
+    file(GENERATE OUTPUT "${manifest}" CONTENT "${manifest_content}")
 
     add_custom_command(
         OUTPUT "${ARG_OUTPUT}/reflection.bin"
@@ -231,12 +193,8 @@ function(_trinex_configure_reflection target)
     )
 
     add_custom_target(${target}Reflection DEPENDS "${ARG_OUTPUT}/reflection.bin")
-
-    set_source_files_properties(${reflection_sources} ${generated_modules} PROPERTIES GENERATED TRUE)
+    set_source_files_properties(${reflection_sources} PROPERTIES GENERATED TRUE)
     target_sources(${target} PRIVATE ${reflection_sources})
-    if(generated_modules)
-        target_sources(${target} PRIVATE FILE_SET reflection_modules TYPE CXX_MODULES FILES ${generated_modules})
-    endif()
     add_dependencies(${target} ${target}Reflection)
 endfunction()
 

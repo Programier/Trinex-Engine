@@ -12,8 +12,6 @@ export extern "C++" namespace Trinex::Refl
 	trinex_reflect()
 	class trinex_api Object : public RefCounted
 	{
-		trinex_reflection_body();
-
 	private:
 		WeakRef<Object> m_owner;
 		u64 m_flags;

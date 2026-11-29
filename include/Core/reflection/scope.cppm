@@ -8,8 +8,6 @@ export extern "C++" namespace Trinex::Refl
 	trinex_reflect()
 	class trinex_api Scope : public Object
 	{
-		trinex_reflection_body();
-
 	private:
 		struct Compare
 		{
