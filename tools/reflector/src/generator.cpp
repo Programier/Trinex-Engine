@@ -431,21 +431,35 @@ namespace Reflector
 			return;
 
 		// Injection
+		bool add_separator = false;
+
 		for (Object* child : object->objects)
 		{
 			auto id = reinterpret_cast<std::uintptr_t>(child);
 
-			if (child->is_a(ObjectKind::Property) || child->is_a(ObjectKind::Function))
+			if (child->is_a(ObjectKind::Property))
 			{
 				writer->write("template struct Injector::Access");
-				writer->line("<Injector::ID<$0>, Injector::Value<&$1::$2>>;\n", id, ResolvedPathOf(object), child->name);
+				writer->line("<Injector::ID<$0>, Injector::Value<&$1::$2>>;", id, ResolvedPathOf(object), child->name);
+				add_separator = true;
+			}
+			else if (auto func = dynamic_cast<Function*>(child))
+			{
+				writer->write("template struct Injector::Access");
+				writer->line("<Injector::ID<$0>, Injector::Value<&$1::$2>>;", id, ResolvedPathOf(object), child->name);
+
+				add_separator = true;
 			}
 			else if (child->is_a(ObjectKind::Class) || child->is_a(ObjectKind::Enum) || child->is_a(ObjectKind::EnumStruct))
 			{
 				writer->write("template struct Injector::Access");
-				writer->line("<Injector::ID<$0>, $1::$2>;\n", id, ResolvedPathOf(object), child->name);
+				writer->line("<Injector::ID<$0>, $1::$2>;", id, ResolvedPathOf(object), child->name);
+				add_separator = true;
 			}
 		}
+
+		if (add_separator)
+			writer->line();
 
 		// Accessor
 		writer->line("// Accessor for $0", object);
@@ -457,7 +471,7 @@ namespace Reflector
 
 			for (Object* child : object->objects)
 			{
-				auto id = reinterpret_cast<std::uintptr_t>(child);
+				auto id = child->id();
 
 				if (child->is_a(ObjectKind::Property))
 				{
@@ -502,8 +516,7 @@ namespace Reflector
 					}
 					else
 					{
-						writer->write("static_cast<$0>", FunctionPrototypeOf(child));
-						writer->line("(&$0::$1);", ResolvedPathOf(object), child->name);
+						writer->line("load(Injector::ID<$0>{});", child->id());
 					}
 				}
 				else if (child->is_a(ObjectKind::Class) || child->is_a(ObjectKind::Enum) || child->is_a(ObjectKind::EnumStruct))
@@ -519,7 +532,7 @@ namespace Reflector
 	{
 		static thread_local std::vector<std::string_view> storage(128, "");
 
-		std::uintptr_t id = reinterpret_cast<uintptr_t>(object);
+		std::uintptr_t id = object->id();
 		std::size_t sets  = 0;
 
 		for (Object* child : object->objects)
@@ -561,7 +574,7 @@ namespace Reflector
 				auto scope = writer->scope();
 
 				writer->line("auto underlying = retain_ref(type_of<etl::underlying_type_t<$0>>());", ResolvedPathOf(object));
-				writer->line("static Native::EnumVTable<$0, Enum::VTable> vtable;\n", ResolvedPathOf(object));
+				writer->line("static Generated::EnumVTable<$0, Enum::VTable> vtable;\n", ResolvedPathOf(object));
 
 				writer->line("Array<EnumValue> values = {");
 				{
@@ -615,8 +628,7 @@ namespace Reflector
 		writer->line("{");
 		{
 			auto scope = writer->scope();
-			writer->line("using Prop = Native::MemberProperty<$0, Property>;\n", ResolvedPathOf(object));
-
+			writer->line("using Prop = Generated::MemberProperty<$0, Property>;\n", ResolvedPathOf(object));
 			writer->line("static Prop prop(\"$0\", type_of<Prop::Type>(), 0, $1);", object->name, ReflectionOf(object->owner));
 			writer->line("return &prop;");
 		}
@@ -630,7 +642,7 @@ namespace Reflector
 		writer->line("{");
 		{
 			auto scope = writer->scope();
-			writer->line("using Func = Native::Function<$0, NativeFunction>;\n", ResolvedPathOf(object));
+			writer->line("using Func = Generated::Function<$0, NativeFunction>;\n", ResolvedPathOf(object));
 
 			writer->line("static Ref<Function> func = adopt_ref([]");
 			writer->line("{");
@@ -645,7 +657,7 @@ namespace Reflector
 				writer->line("if constexpr (!etl::is_void_v<Func::ReturnType>)\n{");
 				{
 					auto scope = writer->scope();
-					writer->line("using Result = Native::OffsetProperty<Func::return_offset, Property>;");
+					writer->line("using Result = Generated::OffsetProperty<Func::return_offset, Property>;");
 					writer->line("result = Ref<Result>::make(\"return\", type_of<Func::ReturnType>());");
 				}
 				writer->line("}\n");
@@ -654,7 +666,7 @@ namespace Reflector
 
 				if (is_method)
 				{
-					writer->line("using Arg0 = Native::OffsetProperty<Func::argument_offset<0>(), Property>;");
+					writer->line("using Arg0 = Generated::OffsetProperty<Func::argument_offset<0>(), Property>;");
 					writer->line("auto arg0 = Ref<Arg0>::make(\"this\", type_of<Func::ArgumentType<0>>(), "
 					             "Property::IsThis);\n");
 				}
@@ -665,11 +677,11 @@ namespace Reflector
 					const Function::Argument& argument = object->args[index];
 					const std::string name             = argument.name.empty() ? "arg" + std::to_string(index) : argument.name;
 
-					writer->line("using Arg$0 = Native::OffsetProperty<Func::argument_offset<$0>(), Property>;", arg);
+					writer->line("using Arg$0 = Generated::OffsetProperty<Func::argument_offset<$0>(), Property>;", arg);
 					writer->line("auto arg$0 = Ref<Arg$0>::make(\"$1\", type_of<Func::ArgumentType<$0>>());\n", arg, name);
 				}
 
-				writer->line("return trx_new NativeFunction(");
+				writer->line("return new NativeFunction(");
 				{
 					auto scope = writer->scope();
 					writer->line("\"$0\",", object->name);
@@ -684,7 +696,7 @@ namespace Reflector
 							writer->write(", ");
 						writer->write("arg$0", index);
 					}
-					std::uintptr_t id = reinterpret_cast<std::uintptr_t>(object->owner);
+					std::uintptr_t id = object->owner->id();
 					writer->line("},\n$0,\nfunction_set_$1_$2()", FunctionFlagsOf(object), id, HexNameOf(object));
 				}
 				writer->line(");");
@@ -698,72 +710,44 @@ namespace Reflector
 
 	static void generate_class(CodeWriter* writer, const Class* object)
 	{
+		if (!object->bases.empty())
+		{
+			writer->line("template struct Injector::Access<Injector::ID<$0, 1>, TypeList<", object->id());
+			writer->indent();
+
+			for (auto& base : object->bases)
+			{
+				std::string_view name = base.type.name;
+
+				writer->line("$0::$1$2", ResolvedPathOf(object), name.substr(name.find_last_of(':') + 1),
+				             &base == &object->bases.back() ? "" : ",");
+			}
+
+			writer->unindent();
+			writer->line(">>;\n");
+		}
+
 		writer->line("template<>");
-		writer->line("struct trinex_export ReflectionResolver<$0>", ResolvedPathOf(object));
+		writer->line("struct trinex_export ReflectionResolver<$0> : public Generated::ClassReflection<$0>",
+		             ResolvedPathOf(object));
 		writer->line("{");
 		{
 			auto scope = writer->scope();
-			writer->line("static Struct* resolve_struct()\n{");
+			writer->line("using This = $0;\n", ResolvedPathOf(object));
+			writer->line("static auto name() { return \"$0\"; }", object->name);
+			writer->line("static auto owner() { return $0; }", ReflectionOf(object->owner));
+			writer->write("static auto bases() { ");
 			{
-				auto indent = writer->scope();
-				writer->line("using This = $0;\n", ResolvedPathOf(object));
+				writer->write("return ");
 
-				writer->line("constexpr bool is_ref_counted = etl::is_base_of_v<::Trinex::RefCounted, This>;");
-				writer->line("using StructVTable = Native::StructVTable<This, Struct::VTable>;");
-				writer->line("using ClassVTable = Native::ClassVTable<This, Class::VTable>;\n");
-
-				writer->line("using VTable = etl::conditional_t<is_ref_counted, ClassVTable, StructVTable>;");
-				writer->line("using Result = etl::conditional_t<is_ref_counted, Class, Struct>;\n");
-
-				writer->line("static Ref<Result> result = []");
-				writer->line("{");
+				if (object->bases.empty())
 				{
-					auto indent = writer->scope();
-
-					writer->line("auto bases = Native::gather_reflections<Array<Ref<Struct>>>([]<typename T>");
-					writer->line("{");
-					{
-						auto scope = writer->scope();
-						writer->line("return retain_ref(struct_of<T>());");
-					}
-					writer->line("});\n");
-
-					writer->line("static VTable vtable;");
-					writer->line(
-					        "return Ref<Result>::make(\"$0\", sizeof(This), alignof(This), Type::IsNative, etl::move(bases), "
-					        "&vtable, $1);",
-					        object->name, ReflectionOf(object->owner));
+					writer->write("Generated::structs_of();");
 				}
-				writer->line("}();\n");
-
-				writer->line("return result.value();");
-			}
-			writer->line("}\n");
-
-			writer->line("static Class* resolve_class()\n{");
-			{
-				auto indent = writer->scope();
-				writer->line("if constexpr (etl::is_base_of_v<Trinex::RefCounted, $0>)", ResolvedPathOf(object));
-				writer->line("{");
+				else
 				{
-					auto indent = writer->scope();
-					writer->line("return static_cast<Class*>(resolve_struct());");
+					writer->write("decltype(load(Injector::ID<$0, 1>{}))::type::invoke(Generated::structs_of);", object->id());
 				}
-				writer->line("}");
-				writer->line("else");
-				writer->line("{");
-				{
-					auto indent = writer->scope();
-					writer->line("return nullptr;");
-				}
-				writer->line("}");
-			}
-			writer->line("}\n");
-
-			writer->line("static Type* resolve_type()\n{");
-			{
-				auto indent = writer->scope();
-				writer->line("return resolve_struct();");
 			}
 			writer->line("}");
 		}

@@ -1,4 +1,5 @@
 module Trinex.Core.Reflection;
+import :Generated;
 
 extern "C++"
 {
@@ -26,7 +27,7 @@ extern "C++"
 			return target->format_indirect(*static_cast<void* const*>(self), value);
 		}
 
-		class IndirectionVTable final : public Native::TypeVTable<void*, IndirectionType::VTable>
+		class IndirectionVTable final : public Generated::TypeVTable<void*, IndirectionType::VTable>
 		{
 		public:
 			IndirectionVTable()

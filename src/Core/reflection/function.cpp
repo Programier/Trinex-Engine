@@ -1,5 +1,6 @@
 module Trinex.Core.Reflection;
 import Trinex.Core.Math;
+import Trinex.Core.Memory;
 
 extern "C++"
 {

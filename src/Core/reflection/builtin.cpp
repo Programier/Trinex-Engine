@@ -7,7 +7,7 @@ extern "C++"
 {
 	namespace Trinex::Refl
 	{
-		namespace Native
+		namespace Generated
 		{
 			template<typename T, typename Value>
 			struct NumericFormatter
@@ -210,12 +210,12 @@ extern "C++"
 			struct TypeFormatter<f64> : NumericFormatter<f64, f64>
 			{
 			};
-		} // namespace Native
+		} // namespace Generated
 
 		template<typename T>
 		static Type* resolve_type_internal(Name name)
 		{
-			static Native::TypeVTable<T, Type::VTable> vtable;
+			static Generated::TypeVTable<T, Type::VTable> vtable;
 			static Type type(name, sizeof(T), alignof(T), 0, &vtable, Object::root());
 			return &type;
 		}

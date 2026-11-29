@@ -9,7 +9,6 @@ export import :Function;
 export import :FunctionSet;
 export import :IndirectionType;
 export import :IndirectResolver;
-export import :Native;
 export import :NativeFunction;
 export import :Object;
 export import :Of;

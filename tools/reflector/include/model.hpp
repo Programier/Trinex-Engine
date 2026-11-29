@@ -173,6 +173,8 @@ namespace Reflector
 		virtual void serialize(Archive& ar);
 		virtual ~Object();
 
+		inline std::uintptr_t id() const { return reinterpret_cast<std::uintptr_t>(this); }
+
 		template<typename T>
 		T* as()
 		{
