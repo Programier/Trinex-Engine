@@ -29,8 +29,7 @@ export extern "C++" namespace Trinex::Refl
 		};
 
 	private:
-		u32 m_size;
-		u32 m_alignment;
+		const TypeInfo* m_info;
 		const VTable* m_vtable;
 
 		bool invoke_construct(void* mem, Type* const* args, usize count, void* context) const;
@@ -45,7 +44,7 @@ export extern "C++" namespace Trinex::Refl
 			HasDefaultConstructor   = 1ull << 3,
 		};
 
-		Type(Name name, u32 size, u32 alignment, u64 flags = 0, const VTable* vtable = nullptr, Object* owner = nullptr);
+		Type(Name name, const TypeInfo* info, u64 flags = 0, const VTable* vtable = nullptr, Object* owner = nullptr);
 
 		void* allocate() const;
 		bool release(void* object) const;
@@ -70,11 +69,12 @@ export extern "C++" namespace Trinex::Refl
 
 		Class* reflection() const override { return class_of<Type>(); }
 
-		inline u32 size() const { return m_size; }
-		inline u32 alignment() const { return m_alignment; }
+		inline u32 size() const { return m_info->size; }
+		inline u32 alignment() const { return m_info->alignment; }
+		inline const TypeInfo* type_info() const { return m_info; }
 		inline const VTable* vtable() const { return m_vtable; }
 		inline bool has_vtable() const { return m_vtable != nullptr; }
-		inline bool is_void() const { return m_size == 0 || m_alignment == 0; }
+		inline bool is_void() const { return m_info->is<void>(); }
 		inline bool is_native() const { return has_flags(IsNative); }
 		inline bool is_trivially_copyable() const { return has_flags(IsTriviallyCopyable); }
 		inline bool is_trivially_destructible() const { return has_flags(IsTriviallyDestructible); }

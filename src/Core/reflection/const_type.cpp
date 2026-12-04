@@ -5,7 +5,7 @@ extern "C++"
 	namespace Trinex::Refl
 	{
 		ConstType::ConstType(Name name, Type* type, Object* owner)
-		    : Type(name, sizeof(void*), alignof(void*), 0, type ? type->vtable() : nullptr), m_type(retain_ref(type))
+		    : Type(name, type->type_info(), 0, type ? type->vtable() : nullptr), m_type(retain_ref(type))
 		{
 			if (owner)
 			{

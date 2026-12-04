@@ -15,7 +15,7 @@ export extern "C++" namespace Trinex::Refl
 		};
 
 	public:
-		ContainerType(Name name, u32 size, u32 alignment, u64 flags = 0, const VTable* vtable = nullptr, Object* owner = nullptr);
+		ContainerType(Name name, const TypeInfo* info, u64 flags = 0, const VTable* vtable = nullptr, Object* owner = nullptr);
 
 		bool size(const void* container, usize& result) const;
 		bool clear(void* container) const;

@@ -13,7 +13,7 @@ export extern "C++" namespace Trinex::Refl
 		};
 
 	public:
-		TemplateType(Name name, u32 size, u32 alignment, u64 flags = 0, const VTable* vtable = nullptr, Object* owner = nullptr);
+		TemplateType(Name name, const TypeInfo* info, u64 flags = 0, const VTable* vtable = nullptr, Object* owner = nullptr);
 
 		virtual usize argument_count() const;
 		virtual Type* argument(usize index) const;

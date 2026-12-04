@@ -2,139 +2,119 @@ module;
 #include <Core/definitions.hpp>
 export module Trinex.Core.ETL:TypeInfo;
 export import Trinex.Core.Types;
+export import Trinex.Core.Memory;
+export import :String;
+export import :TypeTraits;
 
 export namespace Trinex
 {
-	struct type_info
+	struct TypeInfo
 	{
-		const char* name;
-		usize name_size;
-		usize hash;
-		usize size;
-		usize alignment;
+		const void* runtime;
+		StringView name;
+		u64 hash;
+		u32 size;
+		u32 alignment;
 
-		constexpr bool operator==(const type_info& other) const noexcept;
+		constexpr bool operator==(const TypeInfo& other) const noexcept;
 
 		template<typename T>
 		constexpr bool is() const;
 
 		template<typename T>
-		static consteval const type_info& from();
+		static constexpr const TypeInfo& from();
+
+		template<typename T>
+		static consteval auto name_of();
+
+		template<typename T>
+		static consteval auto hash_of();
+
+		static constexpr usize hash_of(StringView name);
 	};
 
 	namespace type_info_detail
 	{
-		template<usize N>
-		struct fixed_string
-		{
-			char data[N + 1]{};
-		};
-
-		consteval unsigned long long fnv1a(const char* name, usize length)
-		{
-			unsigned long long hash = 14695981039346656037ull;
-
-			for (usize i = 0; i < length; ++i)
-			{
-				hash ^= static_cast<unsigned char>(name[i]);
-				hash *= 1099511628211ull;
-			}
-
-			return hash;
-		}
-
-		consteval usize find(const char* str, usize size, const char* pattern, usize count, bool reverse = false)
-		{
-			if (count > size)
-				return size;
-
-			for (usize n = 0; n <= size - count; ++n)
-			{
-				usize i = reverse ? size - count - n : n;
-				usize j = 0;
-
-				while (j < count && str[i + j] == pattern[j])
-					++j;
-
-				if (j == count)
-					return i;
-			}
-
-			return size;
-		}
+		template<typename T>
+		inline constexpr auto type_name_storage = TypeInfo::name_of<T>();
 
 		template<typename T>
-		consteval auto type_name_array()
-		{
-#if defined(__clang__)
-			constexpr auto function = trinex_function_signature;
-			constexpr char prefix[] = "[T = ";
-			constexpr char suffix[] = "]";
-#elif defined(__GNUC__)
-			constexpr auto function = trinex_function_signature;
-			constexpr char prefix[] = "with T = ";
-			constexpr char suffix[] = "]";
-#elif defined(_MSC_VER)
-			constexpr auto function = trinex_function_signature;
-			constexpr char prefix[] = "type_name_array<";
-			constexpr char suffix[] = ">(void)";
-#else
-	#error Unsupported compiler
-#endif
+		inline constexpr TypeInfo info_storage = [] {
+			constexpr auto& name = type_name_storage<T>;
 
-			constexpr usize size  = sizeof(trinex_function_signature) - 1;
-			constexpr usize start = find(function, size, prefix, sizeof(prefix) - 1);
-			constexpr usize end   = find(function, size, suffix, sizeof(suffix) - 1, true);
-
-			static_assert(start < size && end < size);
-
-			constexpr usize begin = start + sizeof(prefix) - 1;
-			static_assert(begin < end);
-
-			fixed_string<end - begin> result{};
-
-			for (usize i = 0; i < end - begin; ++i)
-				result.data[i] = function[begin + i];
-
-			return result;
-		}
-
-		template<typename T>
-		inline constexpr auto type_name_storage = type_name_array<T>();
-
-		template<typename T>
-		inline constexpr type_info info_storage = [] {
-			constexpr auto& name   = type_name_storage<T>;
-			constexpr usize length = sizeof(name.data) - 1;
-
-			return type_info{name.data, length, fnv1a(name.data, length), sizeof(T), alignof(T)};
+			if constexpr (etl::is_void_v<T>)
+				return TypeInfo{nullptr, name.view(), TypeInfo::hash_of(name.view()), 0, 0};
+			else
+				return TypeInfo{nullptr, name.view(), TypeInfo::hash_of(name.view()), sizeof(T), alignof(T)};
 		}();
 	} // namespace type_info_detail
 
-	constexpr bool type_info::operator==(const type_info& other) const noexcept
+	constexpr bool TypeInfo::operator==(const TypeInfo& other) const noexcept
 	{
-		if (hash != other.hash || name_size != other.name_size)
-			return false;
+		if (runtime || other.runtime)
+			return runtime == other.runtime;
 
-		for (usize i = 0; i < name_size; ++i)
-		{
-			if (name[i] != other.name[i])
-				return false;
-		}
+		if (hash != other.hash || name != other.name)
+			return false;
 
 		return true;
 	}
 
 	template<typename T>
-	constexpr bool type_info::is() const
+	constexpr bool TypeInfo::is() const
 	{
 		return from<T>() == *this;
 	}
 
 	template<typename T>
-	consteval const type_info& type_info::from()
+	constexpr const TypeInfo& TypeInfo::from()
 	{
 		return type_info_detail::info_storage<T>;
 	}
 
+	template<typename T>
+	consteval auto TypeInfo::name_of()
+	{
+#if defined(__clang__)
+		constexpr StringView function = trinex_function_signature;
+		constexpr StringView prefix   = "[T = ";
+		constexpr StringView suffix   = "]";
+#elif defined(__GNUC__)
+		constexpr StringView function = trinex_function_signature;
+		constexpr StringView prefix   = "with T = ";
+		constexpr StringView suffix   = "]";
+#elif defined(_MSC_VER)
+		constexpr StringView function = trinex_function_signature;
+		constexpr StringView prefix   = "type_name_array<";
+		constexpr StringView suffix   = ">(void)";
+#else
+	#error Unsupported compiler
+#endif
+
+		constexpr usize start = function.find(prefix);
+		constexpr usize end   = function.find(suffix);
+
+		static_assert(start != StringView::npos && end != StringView::npos);
+
+		constexpr usize begin = start + prefix.size();
+		static_assert(begin < end);
+
+		FixedString<end - begin + 1> result{};
+
+		for (usize i = 0; i < end - begin; ++i)
+			result.data[i] = function[begin + i];
+
+		return result;
+	}
+
+	template<typename T>
+	consteval auto TypeInfo::hash_of()
+	{
+		return hash_of(name_of<T>());
+	}
+
+	constexpr usize TypeInfo::hash_of(StringView name)
+	{
+		return Memory::fnv1a(name.data(), name.size());
+	}
 } // namespace Trinex

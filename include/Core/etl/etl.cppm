@@ -7,7 +7,6 @@ export import :Bit;
 export import :Bitset;
 export import :CharConv;
 export import :Concepts;
-export import :ConstexprString;
 export import :CriticalSection;
 export import :Delegate;
 export import :Deque;

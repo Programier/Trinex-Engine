@@ -4,8 +4,8 @@ extern "C++"
 {
 	namespace Trinex::Refl
 	{
-		Type::Type(Name name, u32 size, u32 alignment, u64 flags, const VTable* vtable, Object* owner)
-		    : Object(name, flags), m_size(size), m_alignment(alignment), m_vtable(vtable)
+		Type::Type(Name name, const TypeInfo* info, u64 flags, const VTable* vtable, Object* owner)
+		    : Object(name, flags), m_info(info), m_vtable(vtable)
 		{
 			Assert::verify(vtable, "Type vtable must not be null");
 
@@ -57,7 +57,7 @@ extern "C++"
 
 		void* Type::invoke_allocate(Type* const* args, usize count, void* context) const
 		{
-			if (m_size == 0 || m_alignment == 0)
+			if (m_info->size == 0 || m_info->alignment == 0)
 				return nullptr;
 
 			auto* instance = HeapAllocator::allocate(size(), alignment());
@@ -81,7 +81,7 @@ extern "C++"
 			if (m_vtable->construct == nullptr)
 				return nullptr;
 
-			if (m_size == 0 || m_alignment == 0)
+			if (m_info->size == 0 || m_info->alignment == 0)
 				return nullptr;
 
 			auto* instance = HeapAllocator::allocate(size(), alignment());

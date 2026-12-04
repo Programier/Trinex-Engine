@@ -12,7 +12,7 @@ extern "C++"
 		}
 
 		ArrayType::ArrayType(Name name, Type* argument, Object* owner)
-		    : ContainerType(name, sizeof(Array<i32>), alignof(Array<i32>), 0, &m_vtable), m_vtable(argument)
+		    : ContainerType(name, &TypeInfo::from<Array<i32>>(), 0, &m_vtable), m_vtable(argument)
 		{
 			if (owner)
 			{

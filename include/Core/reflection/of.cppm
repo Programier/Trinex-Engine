@@ -1,4 +1,5 @@
 export module Trinex.Core.Reflection:Of;
+export import Trinex.Core.Types;
 
 export extern "C++" namespace Trinex::Refl
 {
@@ -8,9 +9,6 @@ export extern "C++" namespace Trinex::Refl
 	class Class;
 	class Function;
 	class Property;
-
-	template<typename T>
-	struct ReflectionResolver;
 
 	template<typename T>
 	struct TypeOf
@@ -65,4 +63,19 @@ export extern "C++" namespace Trinex::Refl
 
 	template<auto value>
 	Property* property_of();
+	
+	
+	// Builtin types
+	extern template Type* TypeOf<void>::resolve();
+	extern template Type* TypeOf<bool>::resolve();
+	extern template Type* TypeOf<i8>::resolve();
+	extern template Type* TypeOf<u8>::resolve();
+	extern template Type* TypeOf<i16>::resolve();
+	extern template Type* TypeOf<u16>::resolve();
+	extern template Type* TypeOf<i32>::resolve();
+	extern template Type* TypeOf<u32>::resolve();
+	extern template Type* TypeOf<i64>::resolve();
+	extern template Type* TypeOf<u64>::resolve();
+	extern template Type* TypeOf<f32>::resolve();
+	extern template Type* TypeOf<f64>::resolve();
 }

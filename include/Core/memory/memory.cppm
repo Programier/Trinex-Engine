@@ -206,4 +206,24 @@ export namespace Trinex::Memory
 
 	[[nodiscard]]
 	trinex_api u128 hash(const void* memory, usize size, u128 seed = 0);
+
+	template<typename T>
+	    requires(sizeof(T) == 1 && requires(const T& value) { static_cast<unsigned char>(value); })
+	constexpr u64 fnv1a(const T* data, usize length) noexcept
+	{
+		u64 hash = 14695981039346656037ull;
+
+		for (usize i = 0; i < length; ++i)
+		{
+			hash ^= static_cast<unsigned char>(data[i]);
+			hash *= 1099511628211ull;
+		}
+
+		return hash;
+	}
+
+	inline u64 fnv1a(const void* data, usize length) noexcept
+	{
+		return fnv1a(static_cast<const unsigned char*>(data), length);
+	}
 } // namespace Trinex::Memory

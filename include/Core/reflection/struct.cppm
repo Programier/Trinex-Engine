@@ -47,7 +47,7 @@ export extern "C++" namespace Trinex::Refl
 			IsTrivial        = 1ull << 11,
 		};
 
-		Struct(Name name, u32 size, u32 alignment, u64 flags = 0, Array<Ref<Struct>> bases = {}, const VTable* vtable = nullptr,
+		Struct(Name name, const TypeInfo* info, u64 flags = 0, Array<Ref<Struct>> bases = {}, const VTable* vtable = nullptr,
 		       Object* owner = nullptr);
 
 		Object* find(Name name, const Class* base = nullptr) const override;

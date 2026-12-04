@@ -20,7 +20,7 @@ export extern "C++" namespace Trinex::Refl
 		};
 
 	public:
-		Class(Name name, u32 size, u32 alignment, u64 flags = 0, Array<Ref<Struct>> bases = {}, const VTable* vtable = nullptr,
+		Class(Name name, const TypeInfo* info, u64 flags = 0, Array<Ref<Struct>> bases = {}, const VTable* vtable = nullptr,
 		      Object* owner = nullptr);
 
 		Class* reflection() const override { return class_of<Class>(); }

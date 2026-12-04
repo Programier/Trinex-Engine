@@ -7,6 +7,18 @@ import Trinex.Core.Memory;
 extern "C++" namespace Trinex::Refl
 {
 	template<typename T>
+	struct ReflectionBinder
+	{
+		static const bool bind;
+	};
+
+	template<typename T>
+	const bool ReflectionBinder<T>::bind = [] { return true; }();
+
+	template<typename T, const bool* = &ReflectionBinder<T>::bind>
+	struct ReflectionResolver;
+
+	template<typename T>
 	Type* TypeOf<T>::resolve()
 	{
 		return ReflectionResolver<T>::resolve_type();
@@ -534,7 +546,7 @@ extern "C++" namespace Trinex::Refl
 				using Result = etl::conditional_t<is_ref_counted, Class, Struct>;
 
 				static VTable vtable;
-				static Result result(Proxy::name(), sizeof(This), alignof(This), Type::IsNative, Proxy::bases(), &vtable,
+				static Result result(Proxy::name(), &TypeInfo::from<This>(), Type::IsNative, Proxy::bases(), &vtable,
 				                     Proxy::owner());
 				return &result;
 			}

@@ -216,7 +216,7 @@ extern "C++"
 		static Type* resolve_type_internal(Name name)
 		{
 			static Generated::TypeVTable<T, Type::VTable> vtable;
-			static Type type(name, sizeof(T), alignof(T), 0, &vtable, Object::root());
+			static Type type(name, &TypeInfo::from<T>(), 0, &vtable, Object::root());
 			return &type;
 		}
 
@@ -226,8 +226,9 @@ extern "C++"
 			static Type* resolve_type()
 			{
 				static Type::VTable vtable;
-				static Type type("void", 0, 1, Type::IsNative | Type::IsTriviallyCopyable | Type::IsTriviallyDestructible,
-				                 &vtable, Object::root());
+				static Type type("void", &TypeInfo::from<void>(),
+				                 Type::IsNative | Type::IsTriviallyCopyable | Type::IsTriviallyDestructible, &vtable,
+				                 Object::root());
 				return &type;
 			}
 		};

@@ -4,8 +4,8 @@ extern "C++"
 {
 	namespace Trinex::Refl
 	{
-		ContainerType::ContainerType(Name name, u32 size, u32 alignment, u64 flags, const VTable* vtable, Object* owner)
-		    : TemplateType(name, size, alignment, flags, vtable)
+		ContainerType::ContainerType(Name name, const TypeInfo* info, u64 flags, const VTable* vtable, Object* owner)
+		    : TemplateType(name, info, flags, vtable)
 		{
 			if (owner)
 			{

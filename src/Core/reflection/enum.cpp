@@ -74,7 +74,7 @@ extern "C++"
 				String numeric;
 				return Strings::format(numeric, result) && instance->underlying()->parse(self, numeric) == numeric.size()
 				               ? position
-				               : 0;
+							   : 0;
 			}
 
 			trinex_api bool format_enum(const Type* type, const void* self, String& value)
@@ -130,8 +130,7 @@ extern "C++"
 		} // namespace Native
 
 		Enum::Enum(Name name, Ref<Type> underlying, Array<EnumValue> values, u64 flags, const VTable* vtable, Object* owner)
-		    : Type(name, underlying->size(), underlying->alignment(), flags, vtable), m_underlying(etl::move(underlying)),
-		      m_values(etl::move(values))
+		    : Type(name, underlying->type_info(), flags, vtable), m_underlying(etl::move(underlying)), m_values(etl::move(values))
 		{
 			if (owner)
 			{

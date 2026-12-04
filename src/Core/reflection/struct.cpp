@@ -121,7 +121,7 @@ extern "C++"
 			}
 		} // namespace
 
-		namespace Native
+		namespace Generated
 		{
 			usize parse_struct(const Type* type, void* self, StringView value)
 			{
@@ -180,11 +180,10 @@ extern "C++"
 				value += '}';
 				return true;
 			}
-		} // namespace Native
+		} // namespace Generated
 
-		Struct::Struct(Name name, u32 size, u32 alignment, u64 flags, Array<Ref<Struct>> bases, const VTable* vtable,
-		               Object* owner)
-		    : Type(name, size, alignment, flags, vtable), m_bases(etl::move(bases))
+		Struct::Struct(Name name, const TypeInfo* info, u64 flags, Array<Ref<Struct>> bases, const VTable* vtable, Object* owner)
+		    : Type(name, info, flags, vtable), m_bases(etl::move(bases))
 		{
 			if (owner)
 			{
