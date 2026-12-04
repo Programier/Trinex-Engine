@@ -29,7 +29,7 @@ export namespace Trinex
 		return ar.serialize_map(map);
 	}
 
-	template<typename Key, typename Value, typename Compare = std::less<Key>, typename AllocatorType, typename Ar>
+	template<typename Key, typename Value, typename Compare, typename AllocatorType, typename Ar>
 	inline void serialize(Ar& ar, TreeMap<Key, Value, Compare, AllocatorType>& map)
 	{
 		return ar.serialize_map(map);

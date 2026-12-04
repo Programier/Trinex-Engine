@@ -5,6 +5,7 @@ export import Trinex.Core.Types;
 export import Trinex.Core.Memory;
 export import :String;
 export import :TypeTraits;
+export import :Functional;
 
 export namespace Trinex
 {
@@ -31,6 +32,12 @@ export namespace Trinex
 		static consteval auto hash_of();
 
 		static constexpr usize hash_of(StringView name);
+	};
+
+	template<>
+	struct Hash<TypeInfo>
+	{
+		usize operator()(const TypeInfo& info) const { return info.runtime ? Hash<const void*>()(info.runtime) : info.hash; }
 	};
 
 	namespace type_info_detail

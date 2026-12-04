@@ -17,3 +17,4 @@ export import :Scope;
 export import :Struct;
 export import :TemplateType;
 export import :Type;
+export import :TypeRegistry;

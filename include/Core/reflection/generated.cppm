@@ -13,7 +13,10 @@ extern "C++" namespace Trinex::Refl
 	};
 
 	template<typename T>
-	const bool ReflectionBinder<T>::bind = [] { return true; }();
+	const bool ReflectionBinder<T>::bind = [] {
+		TypeRegistry::instance()->bind<T>();
+		return true;
+	}();
 
 	template<typename T, const bool* = &ReflectionBinder<T>::bind>
 	struct ReflectionResolver;

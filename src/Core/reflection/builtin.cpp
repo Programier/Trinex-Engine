@@ -216,7 +216,7 @@ extern "C++"
 		static Type* resolve_type_internal(Name name)
 		{
 			static Generated::TypeVTable<T, Type::VTable> vtable;
-			static Type type(name, &TypeInfo::from<T>(), 0, &vtable, Object::root());
+			static Type type(name, &TypeInfo::from<T>(), Type::IsNative, &vtable, Object::root());
 			return &type;
 		}
 

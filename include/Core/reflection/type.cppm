@@ -1,6 +1,7 @@
 export module Trinex.Core.Reflection:Type;
 export import Trinex.Core.ETL;
 export import :Object;
+export import :TypeRegistry;
 // import :Reflection;
 
 export extern "C++" namespace Trinex::Refl

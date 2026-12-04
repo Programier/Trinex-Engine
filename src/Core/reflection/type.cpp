@@ -7,6 +7,7 @@ extern "C++"
 		Type::Type(Name name, const TypeInfo* info, u64 flags, const VTable* vtable, Object* owner)
 		    : Object(name, flags), m_info(info), m_vtable(vtable)
 		{
+			Assert::verify(info, "Type info must not be null");
 			Assert::verify(vtable, "Type vtable must not be null");
 
 			if (owner)
