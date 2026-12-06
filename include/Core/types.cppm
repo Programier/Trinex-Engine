@@ -33,15 +33,16 @@ export namespace Trinex
 	using Identifier    = std::uint64_t;
 	using EnumerateType = std::uint32_t;
 
-	namespace Refl
+	enum class IOWhence
 	{
-		namespace Deprecated
-		{
-			class Enum;
-			class Struct;
-			class Class;
-			class Property;
-			struct PropertyChangedEvent;
-		} // namespace Deprecated
-	} // namespace Refl
+		Current = 0,
+		Begin   = 1,
+		End     = 2,
+	};
+
+	enum class IOMode
+	{
+		Read  = 0,
+		Write = 1,
+	};
 } // namespace Trinex

@@ -81,9 +81,6 @@ export namespace Trinex::etl
 	using std::type_identity;
 	using std::underlying_type_t;
 
-	class Archive;
-	class DeprecatedObject;
-
 	// ============================================================================
 	// Basic utilities
 	// ============================================================================
@@ -92,60 +89,11 @@ export namespace Trinex::etl
 	inline constexpr bool always_false_v = false;
 
 	// ============================================================================
-	// DeprecatedObject traits
-	// ============================================================================
-
-	template<typename T>
-	struct is_object_type : std::is_base_of<DeprecatedObject, std::remove_cvref_t<T>>
-	{
-	};
-
-	template<typename T>
-	inline constexpr bool is_object_type_v = is_object_type<T>::value;
-
-	template<typename T>
-	concept object_type = is_object_type_v<T>;
-
-	// ============================================================================
-	// Super
-	// ============================================================================
-
-	template<typename T, typename = void>
-	struct has_super : std::false_type
-	{
-	};
-
-	template<typename T>
-	struct has_super<T, std::void_t<typename std::remove_cvref_t<T>::Super>> : std::true_type
-	{
-	};
-
-	template<typename T>
-	inline constexpr bool has_super_v = has_super<T>::value;
-
-	template<typename T>
-	using super_t = typename std::remove_cvref_t<T>::Super;
-
-	template<typename T>
-	concept object_with_super = object_type<T> && has_super_v<T>;
-
-	// ============================================================================
 	// Detection
 	// ============================================================================
 
-	template<template<typename...> typename Op, typename... Args>
-	concept detected = requires { typename Op<Args...>; };
-
-	template<template<typename...> typename Op, typename... Args>
-	struct is_detected : std::bool_constant<detected<Op, Args...>>
-	{
-	};
-
-	template<template<typename...> typename Op, typename... Args>
-	inline constexpr bool is_detected_v = is_detected<Op, Args...>::value;
-
 	template<typename T, typename... Ts>
-	struct is_any_of : std::disjunction<std::is_same<T, Ts>...>
+	struct is_any_of : std::bool_constant<(std::is_same_v<T, Ts> || ...)>
 	{
 	};
 

@@ -6,6 +6,24 @@ import :Partitions;
 
 extern "C++" namespace Trinex::Refl
 {
+	template<typename T, typename U = T>
+	concept less_comparable = requires(const T& lhs, const U& rhs) {
+		{ lhs < rhs } -> etl::convertible_to<bool>;
+	};
+
+	template<typename T, typename U = T>
+	concept greater_comparable = requires(const T& lhs, const U& rhs) {
+		{ lhs > rhs } -> etl::convertible_to<bool>;
+	};
+
+	template<typename T, typename U = T>
+	concept equality_comparable = requires(const T& lhs, const U& rhs) {
+		{ lhs == rhs } -> etl::convertible_to<bool>;
+	};
+
+	template<typename T, typename U = T>
+	concept comparable = less_comparable<T, U> || greater_comparable<T, U> || equality_comparable<T, U>;
+
 	template<typename T>
 	struct ReflectionBinder
 	{
@@ -142,7 +160,7 @@ extern "C++" namespace Trinex::Refl
 				if constexpr (etl::equality_comparable<T>)
 					vtable.equals = &TypeVTable::equals;
 
-				if constexpr (etl::ordered_comparable<T>)
+				if constexpr (comparable<T>)
 				{
 					vtable.compare = &TypeVTable::compare;
 				}
@@ -231,7 +249,15 @@ extern "C++" namespace Trinex::Refl
 			{
 				const T& left  = *static_cast<const T*>(lhs);
 				const T& right = *static_cast<const T*>(rhs);
-				return left < right ? -1 : right < left ? 1 : 0;
+
+				if constexpr (less_comparable<T>)
+					return left < right ? -1 : right < left ? 1 : 0;
+				else if constexpr (greater_comparable<T>)
+					return left > right ? 1 : right > left ? -1 : 0;
+				else if constexpr (equality_comparable<T>)
+					return left == right ? 0 : 1;
+				else
+					static_assert(comparable<T>, "Type is not comparable");
 			}
 
 			template<typename Self>
@@ -572,10 +598,8 @@ extern "C++" namespace Trinex::Refl
 		};
 
 		auto structs_of = []<typename... Args>() -> Array<Ref<Struct>> {
-			constexpr usize count = (usize{0} + ... + usize{etl::is_reflected<Args>});
-
 			Array<Ref<Struct>> result;
-			result.reserve(count);
+			result.reserve(sizeof...(Args));
 
 			auto append = [&]<typename T>() {
 				if constexpr (etl::is_class_v<T>)

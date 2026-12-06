@@ -2,7 +2,6 @@ export module Trinex.Core.RefCounted;
 export import Trinex.Core.Types;
 export import Trinex.Core.Assert;
 export import Trinex.Core.ETL;
-// import :Reflection;
 
 export namespace Trinex
 {

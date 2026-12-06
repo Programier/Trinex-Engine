@@ -5,8 +5,6 @@ export import Trinex.Core.Memory.Heap;
 
 export namespace Trinex
 {
-	class Archive;
-
 	template<typename Type, typename AllocatorType = HeapAllocator::Adapter<Type>>
 	using List = std::list<Type, AllocatorType>;
 

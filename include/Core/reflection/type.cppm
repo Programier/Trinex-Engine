@@ -1,5 +1,6 @@
 export module Trinex.Core.Reflection:Type;
 export import Trinex.Core.ETL;
+export import Trinex.Core.Archive;
 export import :Object;
 export import :TypeRegistry;
 // import :Reflection;

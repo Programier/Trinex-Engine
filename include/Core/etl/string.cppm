@@ -14,7 +14,22 @@ export namespace Trinex
 	using std::operator<<;
 	using std::operator>>;
 
-	trinex_api void serialize(class Archive& ar, String& string);
+	template<typename Ar>
+	void serialize(Ar& ar, String& string)
+	{
+		usize size = string.length();
+		ar(size);
+
+		if (ar.is_reading())
+		{
+			string.resize(size);
+			ar.read(string.data(), size);
+		}
+		else if (ar.is_saving())
+		{
+			ar.write(string.data(), size);
+		}
+	}
 
 	template<usize N>
 	struct FixedString

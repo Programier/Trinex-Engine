@@ -4,22 +4,6 @@ module Trinex.Core.ETL;
 
 namespace Trinex
 {
-	// trinex_api void serialize(class Archive& ar, String& string)
-	// {
-	// 	usize size = string.length();
-	// 	ar(size);
-
-	// 	if (ar.is_reading())
-	// 	{
-	// 		string.resize(size);
-	// 		ar.read(string.data(), size);
-	// 	}
-	// 	else if (ar.is_saving())
-	// 	{
-	// 		ar.write(string.data(), size);
-	// 	}
-	// }
-
 	namespace Strings
 	{
 		template<typename T>
