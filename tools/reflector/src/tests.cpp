@@ -59,8 +59,13 @@ namespace
 			return false;
 
 		CodeWriter formatted;
-		formatted.write("function_of<$0>($1)", "Actor", 42);
-		return expect(formatted.text() == "function_of<Actor>(42)", "code writer formats placeholders");
+		formatted.write("function_of<$0>($1) = $0", "Actor", 42);
+		if (!expect(formatted.text() == "function_of<Actor>(42) = Actor", "code writer formats placeholders"))
+			return false;
+
+		CodeWriter escaped;
+		escaped.write("$$$0", "value");
+		return expect(escaped.text() == "$value", "code writer formats escaped dollar signs");
 	}
 
 	bool test_module_name()

@@ -1,6 +1,9 @@
 #pragma once
+#include <array>
+#include <charconv>
 #include <concepts>
 #include <cstddef>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -45,7 +48,36 @@ namespace Reflector
 	class CodeWriterFormat final
 	{
 	private:
-		std::string_view m_text;
+		struct Chunk
+		{
+			std::string_view text;
+			std::size_t argument = 0;
+			bool is_argument      = false;
+		};
+
+		static constexpr std::size_t max_chunks = 32;
+
+		std::array<Chunk, max_chunks> m_chunks;
+		std::size_t m_chunk_count = 0;
+
+		consteval void push_text(std::string_view text)
+		{
+			if (text.empty())
+				return;
+
+			if (m_chunk_count == m_chunks.size())
+				throw "CodeWriter format contains too many chunks";
+
+			m_chunks[m_chunk_count++] = {text, 0, false};
+		}
+
+		consteval void push_argument(std::size_t argument)
+		{
+			if (m_chunk_count == m_chunks.size())
+				throw "CodeWriter format contains too many chunks";
+
+			m_chunks[m_chunk_count++] = {{}, argument, true};
+		}
 
 		template<std::size_t Size>
 		static consteval void validate(const char (&text)[Size])
@@ -77,12 +109,43 @@ namespace Reflector
 
 	public:
 		template<std::size_t Size>
-		consteval CodeWriterFormat(const char (&text)[Size]) : m_text(text, Size - 1)
+		consteval CodeWriterFormat(const char (&text)[Size])
 		{
 			validate(text);
+
+			std::size_t text_begin = 0;
+			for (std::size_t index = 0; index + 1 < Size; ++index)
+			{
+				if (text[index] != '$')
+					continue;
+
+				push_text({text + text_begin, index - text_begin});
+				++index;
+
+				if (text[index] == '$')
+				{
+					push_text("$");
+					text_begin = index + 1;
+					continue;
+				}
+
+				std::size_t argument = 0;
+				do
+				{
+					argument = argument * 10 + static_cast<std::size_t>(text[index] - '0');
+					++index;
+				} while (index + 1 < Size && text[index] >= '0' && text[index] <= '9');
+
+				push_argument(argument);
+				text_begin = index;
+				--index;
+			}
+
+			push_text({text + text_begin, Size - 1 - text_begin});
 		}
 
-		constexpr std::string_view text() const { return m_text; }
+		constexpr const Chunk& chunk(std::size_t index) const { return m_chunks[index]; }
+		constexpr std::size_t chunk_count() const { return m_chunk_count; }
 	};
 
 	// An owned text buffer, independent of streams and files. No RTTI or implicit flushing.
@@ -110,6 +173,7 @@ namespace Reflector
 	private:
 		std::string m_text;
 		std::string m_indent;
+		std::string m_current_indent;
 		std::size_t m_indent_level = 0;
 		bool m_line_start          = true;
 
@@ -149,9 +213,19 @@ namespace Reflector
 		CodeWriter& line(const Object* object);
 
 		template<CodeWriterStringifiable T>
+			requires(!std::integral<std::remove_cvref_t<T>>)
 		CodeWriter& write(T&& value)
 		{
 			return write(std::to_string(std::forward<T>(value)));
+		}
+
+		template<std::integral T>
+			requires(!std::same_as<std::remove_cvref_t<T>, bool>)
+		CodeWriter& write(T value)
+		{
+			char buffer[std::numeric_limits<T>::digits10 + 3];
+			auto [end, error] = std::to_chars(buffer, buffer + sizeof(buffer), value);
+			return error == std::errc{} ? write({buffer, static_cast<std::size_t>(end - buffer)}) : *this;
 		}
 
 		template<CodeWriterStringifiable T>
@@ -176,44 +250,24 @@ namespace Reflector
 
 		// Replaces $0, $1, ... with the corresponding argument. $$ emits a literal '$'.
 		template<CodeWriterLine... Args>
-		CodeWriter& write(CodeWriterFormat<std::type_identity_t<Args>...> format, Args&&... args)
+		CodeWriter& write(const CodeWriterFormat<std::type_identity_t<Args>...>& format, Args&&... args)
 		{
-			const std::string_view text = format.text();
 			auto values                 = std::forward_as_tuple(std::forward<Args>(args)...);
 
-			for (std::size_t index = 0; index < text.size();)
+			for (std::size_t index = 0; index < format.chunk_count(); ++index)
 			{
-				const std::size_t marker = text.find('$', index);
-				if (marker == std::string_view::npos)
-				{
-					write(text.substr(index));
-					break;
-				}
-
-				write(text.substr(index, marker - index));
-				index = marker + 1;
-				if (text[index] == '$')
-				{
-					write("$");
-					++index;
-					continue;
-				}
-
-				std::size_t argument = 0;
-				do
-				{
-					argument = argument * 10 + static_cast<std::size_t>(text[index] - '0');
-					++index;
-				} while (index < text.size() && text[index] >= '0' && text[index] <= '9');
-
-				write_format_argument(argument, values);
+				const auto& chunk = format.chunk(index);
+				if (chunk.is_argument)
+					write_format_argument(chunk.argument, values);
+				else
+					write(chunk.text);
 			}
 
 			return *this;
 		}
 
 		template<CodeWriterLine... Args>
-		CodeWriter& line(CodeWriterFormat<std::type_identity_t<Args>...> format, Args&&... args)
+		CodeWriter& line(const CodeWriterFormat<std::type_identity_t<Args>...>& format, Args&&... args)
 		{
 			return write(format, std::forward<Args>(args)...).write("\n");
 		}

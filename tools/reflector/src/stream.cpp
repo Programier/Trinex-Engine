@@ -30,27 +30,33 @@ namespace Reflector
 
 	CodeWriter& CodeWriter::write(std::string_view text)
 	{
-		for (std::size_t index = 0; index < text.size(); ++index)
-		{
-			char character = text[index];
-			if (character == '\r')
-			{
-				if (index + 1 < text.size() && text[index + 1] == '\n')
-					++index;
-				character = '\n';
-			}
+		std::size_t offset = 0;
 
-			if (m_line_start && character != '\n')
+		while (offset < text.size())
+		{
+			const std::size_t line_end = text.find_first_of("\r\n", offset);
+
+			if (m_line_start && offset != line_end)
 			{
-				for (std::size_t level = 0; level < m_indent_level; ++level)
-					m_text += m_indent;
+				m_text.append(m_current_indent);
 				m_line_start = false;
 			}
 
-			m_text += character;
-			if (character == '\n')
-				m_line_start = true;
+			if (line_end == std::string_view::npos)
+			{
+				m_text.append(text.substr(offset));
+				return *this;
+			}
+
+			m_text.append(text.substr(offset, line_end - offset));
+			m_text += '\n';
+			m_line_start = true;
+
+			offset = line_end + 1;
+			if (text[line_end] == '\r' && offset < text.size() && text[offset] == '\n')
+				++offset;
 		}
+
 		return *this;
 	}
 
@@ -78,6 +84,7 @@ namespace Reflector
 	CodeWriter& CodeWriter::indent()
 	{
 		++m_indent_level;
+		m_current_indent += m_indent;
 		return *this;
 	}
 
@@ -85,6 +92,7 @@ namespace Reflector
 	{
 		assert(m_indent_level > 0);
 		--m_indent_level;
+		m_current_indent.resize(m_current_indent.size() - m_indent.size());
 		return *this;
 	}
 

@@ -1,10 +1,10 @@
-#include <algorithm>
 #include <fstream>
 #include <generator.hpp>
 #include <iostream>
 #include <model.hpp>
 #include <stream.hpp>
 #include <string>
+#include <unordered_set>
 
 namespace Reflector
 {
@@ -14,12 +14,9 @@ namespace Reflector
 	using HexNameOf           = WriteAs<struct HexName>;
 	using ResolvedNameOf      = WriteAs<struct ResolvedName>;
 	using ResolvedPathOf      = WriteAs<struct ResolvedPath>;
-	using ObjectIDOf          = WriteAs<struct ObjectID>;
 	using ObjectPathOf        = WriteAs<struct ObjectPath>;
 	using ReflectionOf        = WriteAs<struct Reflection>;
 	using FunctionFlagsOf     = WriteAs<struct FunctionFlags>;
-	using BaseClassesOf       = WriteAs<struct BaseClasses>;
-	using FunctionPrototypeOf = WriteAs<struct FunctionPrototype>;
 
 	struct Name
 	{
@@ -122,39 +119,6 @@ namespace Reflector
 		}
 	};
 
-	struct ObjectID
-	{
-		static bool execute(CodeWriter* writer, const Object* object)
-		{
-			if (object == nullptr)
-				return false;
-
-			if (execute(writer, object->owner))
-			{
-				writer->write("_");
-			}
-
-			if (object->is_a(ObjectKind::Module))
-			{
-				std::string path = object->name;
-
-				for (char& character : path)
-				{
-					if (character == '/' || character == '\\' || character == '.' || character == ':')
-						character = '_';
-				}
-
-				writer->write(path);
-			}
-			else
-			{
-				writer->write(object->name);
-			}
-
-			return true;
-		}
-	};
-
 	struct ObjectPath
 	{
 		static bool execute_list(CodeWriter* writer, const Object* object)
@@ -195,14 +159,7 @@ namespace Reflector
 			}
 			else
 			{
-				if (object->is_a(ObjectKind::Module))
-				{
-					writer->write("Object::root()");
-				}
-				else
-				{
-					writer->write("Scope::create($0)", ObjectPathOf(object));
-				}
+				writer->write("Scope::create($0)", ObjectPathOf(object));
 			}
 		}
 	};
@@ -231,29 +188,6 @@ namespace Reflector
 
 			if (function->flags & Function::Operator)
 				writer->write(" | Function::IsOperator");
-		}
-	};
-
-	struct BaseClasses
-	{
-		static void execute(CodeWriter* writer, const Object* object)
-		{
-			if (object == nullptr || !object->is_a(ObjectKind::Class))
-			{
-				return;
-			}
-
-			const Class* instance = static_cast<const Class*>(object);
-
-			for (std::size_t i = 0; i < instance->bases.size(); ++i)
-			{
-				if (i != 0)
-				{
-					writer->write(", ");
-				}
-
-				writer->write(instance->bases[i].type.name);
-			}
 		}
 	};
 
@@ -379,6 +313,16 @@ namespace Reflector
 		}
 	};
 
+	static bool is_method(const Function* function)
+	{
+		return function->owner && function->owner->is_a(ObjectKind::Class) && !(function->flags & Function::Static);
+	}
+
+	static std::size_t function_argument_offset(const Function* function)
+	{
+		return is_method(function) ? 1 : 0;
+	}
+
 	static bool is_object_empty(const Object* object)
 	{
 		if (object == nullptr)
@@ -425,7 +369,7 @@ namespace Reflector
 		              "// ============================================================================\n\n");
 	}
 
-	static void generate_accessor(CodeWriter* writer, const Scope* object)
+	static void generate_accessors(CodeWriter* writer, const Scope* object)
 	{
 		// Injection
 		bool add_separator = false;
@@ -434,17 +378,10 @@ namespace Reflector
 		{
 			auto id = reinterpret_cast<std::uintptr_t>(child);
 
-			if (child->is_a(ObjectKind::Property))
+			if (child->is_a(ObjectKind::Property) || child->is_a(ObjectKind::Function))
 			{
 				writer->write("template struct Injector::Access");
 				writer->line("<Injector::ID<$0>, Injector::Value<&$1::$2>>;", id, ResolvedPathOf(object), child->name);
-				add_separator = true;
-			}
-			else if (auto func = dynamic_cast<Function*>(child))
-			{
-				writer->write("template struct Injector::Access");
-				writer->line("<Injector::ID<$0>, Injector::Value<&$1::$2>>;", id, ResolvedPathOf(object), child->name);
-
 				add_separator = true;
 			}
 			else if (child->is_a(ObjectKind::Class) || child->is_a(ObjectKind::Enum) || child->is_a(ObjectKind::EnumStruct))
@@ -474,8 +411,9 @@ namespace Reflector
 				{
 					writer->line("static constexpr auto $0 = load(Injector::ID<$1>{});", ResolvedNameOf(child), id);
 				}
-				else if (auto function = dynamic_cast<Function*>(child))
+				else if (child->is_a(ObjectKind::Function))
 				{
+					const Function* function = static_cast<const Function*>(child);
 					writer->write("static constexpr auto $0 = ", ResolvedNameOf(child));
 
 					if (function->flags & Function::Constructor)
@@ -524,26 +462,37 @@ namespace Reflector
 		}
 		writer->line("};\n");
 
-		// extern declarations
+		// Recurse
 
 		for (Object* child : object->objects)
 		{
-			auto id = reinterpret_cast<std::uintptr_t>(child);
+			if (auto scope = dynamic_cast<Scope*>(child))
+			{
+				generate_accessors(writer, scope);
+			}
+		}
+	}
+
+	static void generate_extern_resolvers(CodeWriter* writer, const Scope* object)
+	{
+		for (Object* child : object->objects)
+		{
+			const std::uintptr_t id = child->id();
 
 			if (child->is_a(ObjectKind::Property))
 			{
 				writer->line("using Prop$0 = Generated::MemberProperty<$1, Property>;", id, ResolvedPathOf(child));
 				writer->line("extern template Type* TypeOf<etl::bare_type_t<Prop$0::Type>>::resolve();\n", id);
 			}
-			else if (auto func = dynamic_cast<Function*>(child))
+			else if (child->is_a(ObjectKind::Function))
 			{
+				const Function* function         = static_cast<const Function*>(child);
+				const std::size_t argument_offset = function_argument_offset(function);
+
 				writer->line("using Func$0 = Generated::Function<$1, NativeFunction>;", id, ResolvedPathOf(child));
 				writer->line("extern template Type* TypeOf<etl::bare_type_t<Func$0::ReturnType>>::resolve();", id);
 
-				const bool is_method         = object->is_a(ObjectKind::Class) && !(func->flags & Function::Static);
-				const std::size_t arg_offset = is_method ? 1 : 0;
-
-				for (std::size_t index = 0; index < arg_offset + func->args.size(); ++index)
+				for (std::size_t index = 0; index < argument_offset + function->args.size(); ++index)
 				{
 					writer->line("extern template Type* TypeOf<etl::bare_type_t<Func$0::ArgumentType<$1>>>::resolve();", id,
 					             index);
@@ -551,40 +500,26 @@ namespace Reflector
 
 				writer->line();
 			}
-		}
 
-		// Recurse
-
-		for (Object* child : object->objects)
-		{
-			if (auto scope = dynamic_cast<Scope*>(child))
+			if (child->is_a(ObjectKind::Scope))
 			{
-				generate_accessor(writer, scope);
+				generate_extern_resolvers(writer, static_cast<const Scope*>(child));
 			}
 		}
 	}
 
 	static void generate_function_sets(CodeWriter* writer, const Scope* object)
 	{
-		static thread_local std::vector<std::string_view> storage(128, "");
-
-		std::uintptr_t id = object->id();
-		std::size_t sets  = 0;
+		const std::uintptr_t id = object->id();
+		std::unordered_set<std::string_view> names;
 
 		for (Object* child : object->objects)
 		{
 			if (!child->is_a(ObjectKind::Function))
 				continue;
 
-			if (std::find(storage.begin(), storage.begin() + sets, child->name) != storage.begin() + sets)
+			if (!names.emplace(child->name).second)
 				continue;
-
-			if (sets == storage.size())
-			{
-				storage.resize(storage.size() * 2);
-			}
-
-			storage[sets++] = child->name;
 
 			writer->line("static FunctionSet* function_set_$0_$1()\n{", id, HexNameOf(child));
 			{
@@ -686,8 +621,8 @@ namespace Reflector
 			{
 				auto scope = writer->scope();
 
-				const Object* owner  = object->owner;
-				const bool is_method = owner && owner->is_a(ObjectKind::Class) && !(object->flags & Function::Static);
+				const bool method             = is_method(object);
+				const std::size_t arg_offset = function_argument_offset(object);
 
 				writer->line("Ref<Property> result;\n");
 
@@ -699,9 +634,7 @@ namespace Reflector
 				}
 				writer->line("}\n");
 
-				const std::size_t arg_offset = is_method ? 1 : 0;
-
-				if (is_method)
+				if (method)
 				{
 					writer->line("using Arg0 = Generated::OffsetProperty<Func::argument_offset<0>(), Property>;");
 					writer->line("auto arg0 = Ref<Arg0>::make(\"this\", type_of<Func::ArgumentType<0>>(), "
@@ -874,7 +807,8 @@ namespace Reflector
 		writer->line("{");
 		{
 			auto indent = writer->scope();
-			generate_accessor(writer, module);
+			generate_accessors(writer, module);
+			generate_extern_resolvers(writer, module);
 			generate_reflection(writer, module);
 
 			writer->line("trinex_on_register()");
@@ -929,6 +863,7 @@ namespace Reflector
 	bool generate_source(fs::path path, const Module* module)
 	{
 		CodeWriter source;
+		source.reserve(64 * 1024);
 
 		if (!generate_source(&source, module))
 		{
