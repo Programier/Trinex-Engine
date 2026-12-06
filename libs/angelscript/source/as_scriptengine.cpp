@@ -1,6 +1,6 @@
 /*
    AngelCode Scripting Library
-   Copyright (c) 2003-2025 Andreas Jonsson
+   Copyright (c) 2003-2026 Andreas Jonsson
 
    This software is provided 'as-is', without any express or implied
    warranty. In no event will the authors be held liable for any
@@ -273,6 +273,7 @@ AS_API asIScriptEngine *asCreateScriptEngine(asDWORD version)
 }
 
 } // extern "C"
+
 
 // interface
 int asCScriptEngine::SetEngineProperty(asEEngineProp property, asPWORD value)
@@ -661,6 +662,7 @@ asCScriptEngine::asCScriptEngine()
 
 	shuttingDown = false;
 	inDestructor = false;
+	nativeManagement = 0;
 
 	// Engine properties
 	{
@@ -1061,7 +1063,7 @@ asCModule *asCScriptEngine::FindNewOwnerForSharedFunc(asCScriptFunction *in_func
 		// Make sure the function is listed in the module
 		// The compiler may not have done this earlier, since the object
 		// type is shared and originally compiled from another module
-		if (in_func->module->m_scriptFunctions.IndexOf(in_func) < 0)
+		if (in_func->module && in_func->module->m_scriptFunctions.IndexOf(in_func) < 0)
 		{
 			in_func->module->m_scriptFunctions.PushLast(in_func);
 			in_func->AddRefInternal();
@@ -1188,9 +1190,13 @@ asSNameSpace *asCScriptEngine::AddNameSpace(const char *name)
 // internal
 asSNameSpace *asCScriptEngine::FindNameSpace(const char *name) const
 {
+	asCString searchName = name;
+	if( searchName.SubString(0, 2) == "::" )
+		searchName = searchName.SubString(2);
+
 	// TODO: optimize: Improve linear search
 	for( asUINT n = 0; n < nameSpaces.GetLength(); n++ )
-		if( nameSpaces[n]->name == name )
+		if( nameSpaces[n]->name == searchName )
 			return nameSpaces[n];
 
 	return 0;
@@ -1649,7 +1655,6 @@ int asCScriptEngine::RegisterObjectProperty(const char *obj, const char *declara
 	prop->compositeOffset     = compositeOffset;
 	prop->isCompositeIndirect = isCompositeIndirect;
 	prop->accessMask          = defaultAccessMask;
-	prop->isNative            = true;
 
 	asCObjectType *ot = CastToObjectType(dt.GetTypeInfo());
 	asUINT idx = ot->properties.GetLength();
@@ -1813,71 +1818,6 @@ asCTypeInfo* asCScriptEngine::GetTemplateSubTypeByName(const asCString &name)
 	return subtype;
 }
 
-int asCScriptEngine::RegisterObjectBaseType(const char* obj, const char* base)
-{
-	if (obj == nullptr || base == nullptr)
-		return ConfigError(asINVALID_ARG, "RegisterObjectBaseType", obj, base);
-
-	int r = 0;
-	asCDataType obj_dt;
-	asCDataType base_dt;
-	asCBuilder bld(this, 0);
-
-	r = bld.ParseDataType(obj, &obj_dt, defaultNamespace);
-	if (r < 0)
-		return ConfigError(r, "RegisterObjectBaseType", obj, base);
-
-	r = bld.ParseDataType(base, &base_dt, defaultNamespace);
-	if (r < 0)
-		return ConfigError(r, "RegisterObjectBaseType", obj, base);
-
-	asCObjectType* ot		= CastToObjectType(obj_dt.GetTypeInfo());
-	asCObjectType* baseType = CastToObjectType(base_dt.GetTypeInfo());
-
-	if (ot == nullptr || baseType == nullptr)
-		return ConfigError(asINVALID_ARG, "RegisterObjectBaseType", obj, base);
-
-	if ((ot->flags & asOBJ_APP_NATIVE_INHERITANCE) == 0 || (baseType->flags & asOBJ_APP_NATIVE_INHERITANCE) == 0)
-	{
-		return ConfigError(asINVALID_ARG, "RegisterObjectBaseType", obj, base);
-	}
-
-	if (ot->derivedFrom || ot->methods.GetLength() > 0 || ot->properties.GetLength() > 0)
-	{
-		return ConfigError(asINVALID_ARG, "RegisterObjectBaseType", obj, base);
-	}
-
-	ot->derivedFrom	   = baseType;
-	ot->nativeTypeInfo = baseType;
-	baseType->AddRefInternal();
-
-	// Copy properties from base class to derived class
-
-	for (asUINT p = 0; p < baseType->properties.GetLength(); p++)
-	{
-		ot->InheritProperty(baseType->properties[p]);
-	}
-
-	// Copy methods from base class to derived class
-	for (asUINT m = 0; m < baseType->methods.GetLength(); m++)
-	{
-		// If the derived class implements the same method, then don't add the base class' method
-		asCScriptFunction* baseFunc	   = scriptFunctions[baseType->methods[m]];
-		
-		if (baseFunc->funcType == asFUNC_VIRTUAL)
-		{
-			// Push the base class function on the virtual function table
-			ot->virtualFunctionTable.PushLast(baseType->virtualFunctionTable[baseFunc->vfTableIdx]);
-			baseType->virtualFunctionTable[baseFunc->vfTableIdx]->AddRefInternal();
-		}
-
-		ot->methods.PushLast(baseType->methods[m]);
-		scriptFunctions[baseType->methods[m]]->AddRefInternal();
-	}
-
-	return 0;
-}
-
 int asCScriptEngine::RegisterObjectType(const char *name, int byteSize, asQWORD flags)
 {
 	int r;
@@ -1889,14 +1829,10 @@ int asCScriptEngine::RegisterObjectType(const char *name, int byteSize, asQWORD 
 	if( flags & asOBJ_REF )
 	{
 		// Can optionally have the asOBJ_GC, asOBJ_NOHANDLE, asOBJ_SCOPED, or asOBJ_TEMPLATE flag set, but nothing else
-		if( flags & ~(asOBJ_REF | asOBJ_GC | asOBJ_NOHANDLE | asOBJ_SCOPED | asOBJ_TEMPLATE | asOBJ_NOCOUNT | asOBJ_IMPLICIT_HANDLE | asOBJ_APP_NATIVE_INHERITANCE) )
+		if( flags & ~(asOBJ_REF | asOBJ_GC | asOBJ_NOHANDLE | asOBJ_SCOPED | asOBJ_TEMPLATE | asOBJ_NOCOUNT | asOBJ_IMPLICIT_HANDLE | asOBJ_NATIVE_BASE) )
 			return ConfigError(asINVALID_ARG, "RegisterObjectType", name, 0);
-		
-		if( flags & asOBJ_APP_NATIVE_INHERITANCE )
-		{
-			flags |= asOBJ_IMPLICIT_HANDLE;
-		}
-		
+		if( (flags & asOBJ_NATIVE_BASE) && (flags & (asOBJ_GC | asOBJ_NOHANDLE | asOBJ_SCOPED | asOBJ_TEMPLATE | asOBJ_NOCOUNT | asOBJ_IMPLICIT_HANDLE)) )
+			return ConfigError(asINVALID_ARG, "RegisterObjectType", name, 0);
 
 		// flags are exclusive
 		if( (flags & asOBJ_GC) && (flags & (asOBJ_NOHANDLE|asOBJ_SCOPED|asOBJ_NOCOUNT)) )
@@ -1971,9 +1907,9 @@ int asCScriptEngine::RegisterObjectType(const char *name, int byteSize, asQWORD 
 
 	// Don't allow anything else than the defined flags
 #ifndef WIP_16BYTE_ALIGN
-	if( flags - (flags & (asOBJ_MASK_VALID_FLAGS | asOBJ_APP_NATIVE_INHERITANCE)) )
+	if( flags - (flags & (asOBJ_MASK_VALID_FLAGS | asOBJ_NATIVE_BASE)) )
 #else
-	if( flags - (flags & (asOBJ_MASK_VALID_FLAGS | asOBJ_APP_ALIGN16 | asOBJ_APP_NATIVE_INHERITANCE)) )
+	if( flags - (flags & (asOBJ_MASK_VALID_FLAGS | asOBJ_APP_ALIGN16)) )
 #endif
 		return ConfigError(asINVALID_ARG, "RegisterObjectType", name, 0);
 
@@ -2014,6 +1950,11 @@ int asCScriptEngine::RegisterObjectType(const char *name, int byteSize, asQWORD 
 		type->alignment  = (flags & asOBJ_APP_ALIGN16) ? 16 : 4;
 #endif
 		type->flags      = flags;
+		if( (flags & asOBJ_NATIVE_BASE) && nativeManagement )
+		{
+			type->nativeScriptObjectOffset = nativeManagement->GetScriptObjectOffset(type);
+			type->nativeType = type->nativeScriptObjectOffset != 0 && type->nativeScriptObjectOffset <= 32767;
+		}
 		type->accessMask = defaultAccessMask;
 
 		// Store it in the object types
@@ -2084,6 +2025,11 @@ int asCScriptEngine::RegisterObjectType(const char *name, int byteSize, asQWORD 
 			type->alignment  = (flags & asOBJ_APP_ALIGN16) ? 16 : 4;
 #endif
 			type->flags      = flags;
+			if( (flags & asOBJ_NATIVE_BASE) && nativeManagement )
+			{
+				type->nativeScriptObjectOffset = nativeManagement->GetScriptObjectOffset(type);
+				type->nativeType = type->nativeScriptObjectOffset != 0 && type->nativeScriptObjectOffset <= 32767;
+			}
 			type->accessMask = defaultAccessMask;
 
 			allRegisteredTypes.Insert(asSNameSpaceNamePair(type->nameSpace, type->name), type);
@@ -2146,6 +2092,11 @@ int asCScriptEngine::RegisterObjectType(const char *name, int byteSize, asQWORD 
 			type->alignment  = (flags & asOBJ_APP_ALIGN16) ? 16 : 4;
 #endif
 			type->flags      = flags;
+			if( (flags & asOBJ_NATIVE_BASE) && nativeManagement )
+			{
+				type->nativeScriptObjectOffset = nativeManagement->GetScriptObjectOffset(type);
+				type->nativeType = type->nativeScriptObjectOffset != 0 && type->nativeScriptObjectOffset <= 32767;
+			}
 			type->accessMask = defaultAccessMask;
 
 			templateInstanceTypes.PushLast(type);
@@ -2165,6 +2116,23 @@ int asCScriptEngine::RegisterObjectType(const char *name, int byteSize, asQWORD 
 		return asSUCCESS;
 
 	return GetTypeIdByDecl(name);
+}
+
+int asCScriptEngine::SetNativeManagement(asINativeManagement *management)
+{
+	if( management == 0 ) return asINVALID_ARG;
+	if( nativeManagement && nativeManagement != management ) return asALREADY_REGISTERED;
+	nativeManagement = management;
+	for( asUINT n = 0; n < registeredObjTypes.GetLength(); ++n )
+	{
+		asCObjectType *type = registeredObjTypes[n];
+		if( !(type->flags & asOBJ_NATIVE_BASE) ) continue;
+		asUINT offset = management->GetScriptObjectOffset(type);
+		if( offset == 0 || offset > 32767 ) return asINVALID_ARG;
+		type->nativeType = true;
+		type->nativeScriptObjectOffset = offset;
+	}
+	return asSUCCESS;
 }
 
 // interface
@@ -2291,16 +2259,17 @@ int asCScriptEngine::RegisterBehaviourToObjectType(asCObjectType *objectType, as
 		else
 		{
 			// Verify that it is a value type
-			if( !(func.objectType->flags & asOBJ_VALUE) && !(objectType->flags & asOBJ_APP_NATIVE_INHERITANCE))
+			if( !(func.objectType->flags & asOBJ_VALUE) )
 			{
 				WriteMessage("", 0, 0, asMSGTYPE_ERROR, TXT_ILLEGAL_BEHAVIOUR_FOR_TYPE);
 				return ConfigError(asILLEGAL_BEHAVIOUR_FOR_TYPE, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
 			}
 
-			// The templates take a hidden parameter with the object type
+			// The templates take a hidden parameter with the object type (it is represented as a reference to a primitive)
 			if( (objectType->flags & asOBJ_TEMPLATE) &&
 				(func.parameterTypes.GetLength() == 0 ||
-				 !func.parameterTypes[0].IsReference()) )
+				 !func.parameterTypes[0].IsReference() ||
+				 !func.parameterTypes[0].IsPrimitive()) )
 			{
 				WriteMessage("", 0, 0, asMSGTYPE_ERROR, TXT_FIRST_PARAM_MUST_BE_REF_FOR_TEMPLATE_FACTORY);
 				return ConfigError(asINVALID_DECLARATION, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
@@ -2314,18 +2283,26 @@ int asCScriptEngine::RegisterBehaviourToObjectType(asCObjectType *objectType, as
 			if( func.parameterTypes.GetLength() == 0 ||
 				(func.parameterTypes.GetLength() == 1 && (objectType->flags & asOBJ_TEMPLATE)) )
 			{
+				if( beh->construct != 0 )
+					return ConfigError(asALREADY_REGISTERED, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
 				beh->construct = func.id;
 			}
-			else if( func.parameterTypes.GetLength() == 1 )
+			else if( func.parameterTypes.GetLength() == 1 ||
+					 (func.parameterTypes.GetLength() == 2 && (objectType->flags & asOBJ_TEMPLATE)) )
 			{
 				// Is this the copy constructor?
-				asCDataType paramType = func.parameterTypes[0];
+				asCDataType paramType = func.parameterTypes[objectType->flags & asOBJ_TEMPLATE ? 1 : 0];
 
 				// If the parameter is object, and const reference for input or inout,
 				// and same type as this class, then this is a copy constructor.
 				if( paramType.IsObject() && paramType.IsReference() && paramType.IsReadOnly() &&
-					(func.inOutFlags[0] & asTM_INREF) && paramType.GetTypeInfo() == objectType )
+				   (func.inOutFlags[0] & asTM_INREF) && paramType.GetTypeInfo() == objectType )
+				{
+					if( beh->copyconstruct != 0 )
+						return ConfigError(asALREADY_REGISTERED, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
+
 					beh->copyconstruct = func.id;
+				}
 			}
 		}
 	}
@@ -2424,8 +2401,9 @@ int asCScriptEngine::RegisterBehaviourToObjectType(asCObjectType *objectType, as
 			return ConfigError(asILLEGAL_BEHAVIOUR_FOR_TYPE, "RegisterObjectBehaviour", objectType->name.AddressOf(), decl);
 		}
 
-		// Verify that the return type is a handle to the type
-		if( func.returnType != asCDataType::CreateObjectHandle(objectType, false) )
+		// Verify that the return type is a handle to the type (accept const handle)
+		if( func.returnType.GetTypeInfo() != objectType ||
+		    !func.returnType.IsObjectHandle() )
 		{
 			if( listPattern )
 				listPattern->Destroy(this);
@@ -2980,34 +2958,6 @@ int asCScriptEngine::RegisterObjectMethod(const char *obj, const char *declarati
 	return RegisterMethodToObjectType(CastToObjectType(dt.GetTypeInfo()), declaration, funcPointer, callConv, auxiliary, compositeOffset, isCompositeIndirect);
 }
 
-asCScriptFunction* asCScriptEngine::CreateVirtualFunction(asCScriptFunction *func, int idx)
-{
-	asCScriptFunction *vf = asNEW(asCScriptFunction)(this, nullptr, asFUNC_VIRTUAL);
-	
-    if( vf == 0 )
-		return nullptr;
-	
-	vf->name             = func->name;
-	vf->nameSpace        = func->nameSpace;
-	vf->returnType       = func->returnType;
-	vf->parameterTypes   = func->parameterTypes;
-	vf->inOutFlags       = func->inOutFlags;
-	vf->id               = GetNextScriptFunctionId();
-	vf->objectType       = func->objectType;
-	vf->objectType->AddRefInternal();
-	vf->signatureId      = func->signatureId;
-	vf->vfTableIdx       = idx;
-	vf->traits           = func->traits;
-	
-	// Clear the shared trait since the virtual function should not have that
-	vf->SetShared(false);
-	
-	// It is not necessary to copy the default args, as they have no meaning in the virtual function
-	AddScriptFunction(vf);
-	
-	return vf;
-}
-
 // internal
 int asCScriptEngine::RegisterMethodToObjectType(asCObjectType *objectType, const char *declaration, const asSFuncPtr &funcPointer, asDWORD callConv, void *auxiliary, int compositeOffset, bool isCompositeIndirect)
 {
@@ -3044,8 +2994,6 @@ int asCScriptEngine::RegisterMethodToObjectType(asCObjectType *objectType, const
 			}
 		}
 	}
-
-	isPrepared = false; // TODO: Only set this after the validations have been completed, to avoid unnecessary Prepare in case no change was made
 
 	// Put the system function in the list of system functions
 	asSSystemFunctionInterface *newInterface = asNEW(asSSystemFunctionInterface)(internal);
@@ -3110,8 +3058,6 @@ int asCScriptEngine::RegisterMethodToObjectType(asCObjectType *objectType, const
 			return ConfigError(asINVALID_DECLARATION, "RegisterObjectMethod", objectType->name.AddressOf(), declaration);
 	}
 	
-	asCScriptFunction* VirtualMethod = nullptr;
-
 	// Check against duplicate methods
 	if( func->name == "opConv" || func->name == "opImplConv" || func->name == "opCast" || func->name == "opImplCast" )
 	{
@@ -3136,48 +3082,18 @@ int asCScriptEngine::RegisterMethodToObjectType(asCObjectType *objectType, const
 			if( f->name == func->name &&
 				f->IsSignatureExceptNameAndReturnTypeEqual(func) )
 			{
-				if (objectType->flags & asOBJ_APP_NATIVE_INHERITANCE)
-				{
-					if (f->objectType == objectType)
-					{
-						func->funcType = asFUNC_DUMMY;
-						asDELETE(func, asCScriptFunction);
-						return ConfigError(asALREADY_REGISTERED, "RegisterObjectMethod", objectType->name.AddressOf(), declaration);
-					}
-
-					if (f->IsFinal())
-					{
-						asCString msg;
-						msg.Format(TXT_METHOD_CANNOT_OVERRIDE_s, f->GetDeclaration());
-						return ConfigError(asERROR, "RegisterObjectMethod", objectType->name.AddressOf(), declaration);
-					}
-
-					VirtualMethod   = f;
-					auto vfTableIdx = f->vfTableIdx;
-					f               = objectType->virtualFunctionTable[vfTableIdx];
-
-					// Overload function
-					objectType->virtualFunctionTable[vfTableIdx]->ReleaseInternal();
-					objectType->virtualFunctionTable[vfTableIdx] = func;
-				}
-				else
-				{
-					func->funcType = asFUNC_DUMMY;
-					asDELETE(func, asCScriptFunction);
-					return ConfigError(asALREADY_REGISTERED, "RegisterObjectMethod", objectType->name.AddressOf(), declaration);
-				}
+				func->funcType = asFUNC_DUMMY;
+				asDELETE(func,asCScriptFunction);
+				return ConfigError(asALREADY_REGISTERED, "RegisterObjectMethod", objectType->name.AddressOf(), declaration);
 			}
 		}
 	}
 
+	isPrepared = false; // Only set this after the validations have been completed, to avoid unnecessary Prepare in case no change was made
+
 	func->id = GetNextScriptFunctionId();
+	func->objectType->methods.PushLast(func->id);
 	func->accessMask = defaultAccessMask;
-
-	if (!VirtualMethod)
-	{
-		func->objectType->methods.PushLast(func->id);
-	}
-
 	AddScriptFunction(func);
 
 	// If parameter type from other groups are used, add references
@@ -3203,22 +3119,8 @@ int asCScriptEngine::RegisterMethodToObjectType(asCObjectType *objectType, const
 		func->AddRefInternal();
 	}
 
-	if (objectType->flags & asOBJ_APP_NATIVE_INHERITANCE)
-	{
-		func->ComputeSignatureId();
-
-		if (!VirtualMethod && !func->IsFinal())
-		{
-			objectType->methods.PopLast();
-			VirtualMethod = CreateVirtualFunction(func, objectType->virtualFunctionTable.GetLength());
-			asASSERT(VirtualMethod);
-			objectType->virtualFunctionTable.PushLast(func);
-			objectType->methods.PushLast(VirtualMethod->id);
-		}
-	}
-
 	// Return the function id as success
-	return VirtualMethod ? VirtualMethod->id : func->id;
+	return func->id;
 }
 
 // interface
@@ -3233,8 +3135,6 @@ int asCScriptEngine::RegisterGlobalFunction(const char *declaration, const asSFu
 	int r = DetectCallingConvention(false, funcPointer, callConv, auxiliary, &internal);
 	if( r < 0 )
 		return ConfigError(r, "RegisterGlobalFunction", declaration, 0);
-
-	isPrepared = false; // TODO: Only set this after the validations have been completed, to avoid unnecessary Prepare in case no change was made
 
 	// Put the system function in the list of system functions
 	asSSystemFunctionInterface *newInterface = asNEW(asSSystemFunctionInterface)(internal);
@@ -3315,6 +3215,8 @@ int asCScriptEngine::RegisterGlobalFunction(const char *declaration, const asSFu
 		}
 	}
 
+	isPrepared = false; // Only set this after the validations have been completed, to avoid unnecessary Prepare in case no change was made
+
 	func->id = GetNextScriptFunctionId();
 	AddScriptFunction(func);
 
@@ -3343,7 +3245,8 @@ int asCScriptEngine::GetTemplateFunctionInstance(asCScriptFunction* baseFunc, co
 		if (func->name == baseFunc->name &&
 			func->nameSpace == baseFunc->nameSpace &&
 			func->objectType == baseFunc->objectType &&
-			func->templateSubTypes == types)
+			func->templateSubTypes == types &&
+			func->IsReadOnly() == baseFunc->IsReadOnly())
 			return func->id;
 	}
 
@@ -3369,10 +3272,21 @@ int asCScriptEngine::GetTemplateFunctionInstance(asCScriptFunction* baseFunc, co
 	newFunc->nameSpace = baseFunc->nameSpace;
 
 	// TODO: Need to know the module if it is a script that instantiates the template function
-	newFunc->returnType = DetermineTypeForTemplate(baseFunc->returnType, baseFunc->templateSubTypes, types, 0, 0, 0);
+	bool foundType, foundAllTypes = true;
+	newFunc->returnType = DetermineTypeForTemplate(foundType, baseFunc->returnType, baseFunc->templateSubTypes, types, 0, 0, 0);
+	if( !foundType ) foundAllTypes = false;
 	newFunc->parameterTypes.SetLength(baseFunc->parameterTypes.GetLength());
-	for (asUINT p = 0; p < baseFunc->parameterTypes.GetLength(); p++)
-		newFunc->parameterTypes[p] = DetermineTypeForTemplate(baseFunc->parameterTypes[p], baseFunc->templateSubTypes, types, 0, 0, 0);
+	for( asUINT p = 0; p < baseFunc->parameterTypes.GetLength(); p++ )
+	{
+		newFunc->parameterTypes[p] = DetermineTypeForTemplate(foundType, baseFunc->parameterTypes[p], baseFunc->templateSubTypes, types, 0, 0, 0);
+		if( !foundType ) foundAllTypes = false;
+	}
+
+	if( !foundAllTypes )
+	{
+		newFunc->DestroyHalfCreated();
+		return asERROR;
+	}
 
 	newFunc->templateSubTypes = types;
 	for (asUINT t = 0; t < newFunc->templateSubTypes.GetLength(); t++)
@@ -4131,14 +4045,16 @@ asILockableSharedBool *asCScriptEngine::GetWeakRefFlagOfScriptObject(void *obj, 
 }
 
 // internal
+// success indicates if the type could be resolved
 // orig is the parameter type that is to be replaced
 // templateSubTypes is the list of template subtypes in the original declaration, used to find the index into the target type list for replacement
 // targetSubTypes is the list of target subtypes in the instance
 // (optional) mod is the module that should be used if a new template instance is needed
 // (optional) tmpl is the registered template object. Used to find which subtype is being replaced 
 // (optional) ot is the new template object instance that is being created. Used to find the target type 
-asCDataType asCScriptEngine::DetermineTypeForTemplate(const asCDataType &orig, const asCArray<asCDataType>& templateSubTypes, const asCArray<asCDataType>& targetSubTypes, asCModule *mod, asCObjectType *tmpl, asCObjectType *ot)
+asCDataType asCScriptEngine::DetermineTypeForTemplate(bool &success, const asCDataType &orig, const asCArray<asCDataType>& templateSubTypes, const asCArray<asCDataType>& targetSubTypes, asCModule *mod, asCObjectType *tmpl, asCObjectType *ot)
 {
+	success = true;
 	asASSERT( (!tmpl && !ot) || (tmpl && ot));
 
 	asCDataType dt;
@@ -4153,8 +4069,7 @@ asCDataType asCScriptEngine::DetermineTypeForTemplate(const asCDataType &orig, c
 				dt = targetSubTypes[n];
 				if( orig.IsObjectHandle() && !dt.IsObjectHandle() )
 				{
-					dt.MakeHandle(true, true);
-					asASSERT(dt.IsObjectHandle());
+					success = dt.MakeHandle(true, true) >= 0 ? success : false;
 					if( orig.IsHandleToConst() )
 						dt.MakeHandleToConst(true);
 					dt.MakeReference(orig.IsReference());
@@ -4175,7 +4090,7 @@ asCDataType asCScriptEngine::DetermineTypeForTemplate(const asCDataType &orig, c
 			}
 		}
 		asASSERT( found );
-		UNUSED_VAR( found );
+		if( !found ) success = false;
 	}
 	else if( tmpl && orig.GetTypeInfo() == tmpl )
 	{
@@ -4361,13 +4276,15 @@ asCScriptFunction *asCScriptEngine::GenerateFactoryStubForTemplateObjectInstance
 	{
 		asSListPatternNode *n = factory->listPattern;
 		asSListPatternNode *last = 0;
+		bool foundType, foundAllTypes = true;
 		while( n )
 		{
 			asSListPatternNode *newNode = n->Duplicate();
 			if( newNode->type == asLPT_TYPE )
 			{
 				asSListPatternDataTypeNode *typeNode = reinterpret_cast<asSListPatternDataTypeNode*>(newNode);
-				typeNode->dataType = DetermineTypeForTemplate(typeNode->dataType, templateType->templateSubTypes, ot->templateSubTypes, ot->module, templateType, ot);
+				typeNode->dataType = DetermineTypeForTemplate(foundType, typeNode->dataType, templateType->templateSubTypes, ot->templateSubTypes, ot->module, templateType, ot);
+				if( !foundType ) foundAllTypes = false;
 			}
 
 			if( last )
@@ -4379,6 +4296,8 @@ asCScriptFunction *asCScriptEngine::GenerateFactoryStubForTemplateObjectInstance
 
 			n = n->next;
 		}
+
+		asASSERT(foundAllTypes);
 	}
 
 	return func;
@@ -4420,10 +4339,21 @@ bool asCScriptEngine::GenerateFunctionForTemplateObjectInstance(asCObjectType *t
 
 	func2->name     = func->name;
 
-	func2->returnType = DetermineTypeForTemplate(func->returnType, templateType->templateSubTypes, ot->templateSubTypes, ot->module, templateType, ot);
+	bool foundType, foundAllTypes = true;
+	func2->returnType = DetermineTypeForTemplate(foundType, func->returnType, templateType->templateSubTypes, ot->templateSubTypes, ot->module, templateType, ot);
+	if( !foundType ) foundAllTypes = false;
 	func2->parameterTypes.SetLength(func->parameterTypes.GetLength());
-	for (asUINT p = 0; p < func->parameterTypes.GetLength(); p++)
-		func2->parameterTypes[p] = DetermineTypeForTemplate(func->parameterTypes[p], templateType->templateSubTypes, ot->templateSubTypes, ot->module, templateType, ot);
+	for( asUINT p = 0; p < func->parameterTypes.GetLength(); p++ )
+	{
+		func2->parameterTypes[p] = DetermineTypeForTemplate(foundType, func->parameterTypes[p], templateType->templateSubTypes, ot->templateSubTypes, ot->module, templateType, ot);
+		if( !foundType ) foundAllTypes = false;
+	}
+
+	if( !foundAllTypes )
+	{
+		func2->DestroyHalfCreated();
+		return false;
+	}
 
 	for (asUINT n = 0; n < func->defaultArgs.GetLength(); n++)
 		if (func->defaultArgs[n])
@@ -4477,10 +4407,20 @@ asCFuncdefType *asCScriptEngine::GenerateFuncdefForTemplateObjectInstance(asCObj
 
 	func2->name = func->name;
 
-	func2->returnType = DetermineTypeForTemplate(func->funcdef->returnType, templateType->templateSubTypes, ot->templateSubTypes, ot->module, templateType, ot);
+	bool foundType, foundAllTypes = true;
+	func2->returnType = DetermineTypeForTemplate(foundType, func->funcdef->returnType, templateType->templateSubTypes, ot->templateSubTypes, ot->module, templateType, ot);
+	if( !foundType ) foundAllTypes = false;
 	func2->parameterTypes.SetLength(func->funcdef->parameterTypes.GetLength());
-	for (asUINT p = 0; p < func->funcdef->parameterTypes.GetLength(); p++)
-		func2->parameterTypes[p] = DetermineTypeForTemplate(func->funcdef->parameterTypes[p], templateType->templateSubTypes, ot->templateSubTypes, ot->module, templateType, ot);
+	for( asUINT p = 0; p < func->funcdef->parameterTypes.GetLength(); p++ )
+	{
+		func2->parameterTypes[p] = DetermineTypeForTemplate(foundType, func->funcdef->parameterTypes[p], templateType->templateSubTypes, ot->templateSubTypes, ot->module, templateType, ot);
+		if( !foundType ) foundAllTypes = false;
+	}
+	if( !foundAllTypes )
+	{
+		func2->DestroyHalfCreated();
+		return 0;
+	}
 
 	// TODO: template: Must be careful when instantiating templates for garbage collected types
 	//                 If the template hasn't been registered with the behaviours, it shouldn't
@@ -4506,6 +4446,17 @@ void asCScriptEngine::CallObjectMethod(void *obj, int func) const
 {
 	asCScriptFunction *s = scriptFunctions[func];
 	asASSERT( s != 0 );
+	if( s->objectType && s->objectType->nativeType && !(s->objectType->flags & asOBJ_SCRIPT_OBJECT) &&
+		(func == s->objectType->beh.addref || func == s->objectType->beh.release) )
+	{
+		asCScriptObject *scriptObject = reinterpret_cast<asCScriptObject*>(nativeManagement->GetScriptObject(obj));
+		if( scriptObject )
+		{
+			if( func == s->objectType->beh.addref ) scriptObject->AddRef();
+			else scriptObject->Release();
+			return;
+		}
+	}
 	CallObjectMethod(obj, s->sysFuncIntf, s);
 }
 
@@ -4542,6 +4493,32 @@ void asCScriptEngine::CallObjectMethod(void *obj, asSSystemFunctionInterface *i,
 		void (asCSimpleDummy::*f)() = p.mthd;
 		(((asCSimpleDummy*)obj)->*f)();
 	}
+	else if( i->callConv == ICC_VIRTUAL_THISCALL_OBJLAST || i->callConv == ICC_VIRTUAL_THISCALL_OBJFIRST || i->callConv == ICC_THISCALL_OBJLAST	|| i->callConv == ICC_THISCALL_OBJFIRST )
+	{
+		// For virtual thiscalls we must call the method as a true class method
+		// so that the compiler will lookup the function address in the vftable
+		union
+		{
+			asSIMPLEMETHOD_t mthd;
+			struct
+			{
+				asFUNCTION_t func;
+				asPWORD baseOffset;  // Same size as the pointer
+			} f;
+		} p;
+		p.f.func = (asFUNCTION_t)(i->func);
+		p.f.baseOffset = asPWORD(i->baseOffset);
+
+		// Use the auxiliary pointer as the this pointer, and the obj will be passed as parameter
+		void *aux = i->auxiliary;
+
+		aux = (void*) ((char*) aux +  i->compositeOffset);
+		if(i->isCompositeIndirect)
+			aux = *((void**)aux);
+
+		void (asCSimpleDummy::*f)(void*) = (void (asCSimpleDummy::*)(void*))(p.mthd);
+		(((asCSimpleDummy*)aux)->*f)(obj);
+	}
 #endif
 	else /*if( i->callConv == ICC_CDECL_OBJLAST || i->callConv == ICC_CDECL_OBJFIRST )*/
 	{
@@ -4566,6 +4543,26 @@ void asCScriptEngine::CallObjectMethod(void *obj, asSSystemFunctionInterface *i,
 
 		obj = (void*)(asPWORD(obj) + i->baseOffset);
 		(((asCSimpleDummy*)obj)->*f)();
+	}
+	else if( i->callConv == ICC_THISCALL_OBJFIRST || i->callConv == ICC_THISCALL_OBJLAST )
+	{
+		union
+		{
+			asSIMPLEMETHOD_t mthd;
+			asFUNCTION_t func;
+		} p;
+		p.func = (asFUNCTION_t)(i->func);
+		void *(asCSimpleDummy::*f)(void*) = (void *(asCSimpleDummy::*)(void*))p.mthd;
+
+		// Use the auxiliary pointer as the this pointer, and the obj will be passed as parameter
+		void *aux = i->auxiliary;
+
+		aux = (void*) ((char*) aux +  i->compositeOffset);
+		if(i->isCompositeIndirect)
+			aux = *((void**)aux);
+
+		aux = (void*)(asPWORD(aux) + i->baseOffset);
+		(((asCSimpleDummy*)aux)->*f)(obj);
 	}
 	else
 #endif
@@ -5090,8 +5087,52 @@ bool asCScriptEngine::CallGlobalFunctionRetBool(void *param1, void *param2, asSS
 		func_t f = (func_t)(i->func);
 		return f(param1, param2);
 	}
+	else if( i->callConv == ICC_THISCALL || i->callConv == ICC_VIRTUAL_THISCALL )
+	{
+		// This is asCALL_THISCALL_ASGLOBAL
+		asASSERT(i->auxiliary);
+
+#if defined(__GNUC__) || defined(AS_PSVITA)
+		// For virtual thiscalls we must call the method as a true class method so that the compiler will lookup the function address in the vftable
+		union
+		{
+			asSIMPLEMETHOD_t mthd;
+			struct
+			{
+				asFUNCTION_t func;
+				asPWORD baseOffset;
+			} f;
+		} p;
+		p.f.func = (asFUNCTION_t)(i->func);
+		p.f.baseOffset = asPWORD(i->baseOffset);
+
+		void *obj = (void*) ((char*) i->auxiliary +  i->compositeOffset);
+		if(i->isCompositeIndirect)
+			obj = *((void**)obj);
+
+		bool (asCSimpleDummy::*f)(void *, void *) = (bool (asCSimpleDummy::*)(void *, void *))(p.mthd);
+		return (((asCSimpleDummy*)obj)->*f)(param1, param2);
+#else
+		union
+		{
+			asSIMPLEMETHOD_t mthd;
+			asFUNCTION_t func;
+		} p;
+		p.func = (asFUNCTION_t)(i->func);
+		bool (asCSimpleDummy::*f)(void *, void *) = (bool (asCSimpleDummy::*)(void *, void *))p.mthd;
+
+		void *obj = (void*) ((char*) i->auxiliary +  i->compositeOffset);
+		if(i->isCompositeIndirect)
+			obj = *((void**)obj);
+
+		obj = (void*)(asPWORD(obj) + i->baseOffset);
+		return (((asCSimpleDummy*)obj)->*f)(param1, param2);
+#endif
+	}
 	else
 	{
+		asASSERT(i->callConv == ICC_GENERIC_FUNC);
+
 		// TODO: When simulating a 64bit environment by defining AS_64BIT_PTR on a 32bit platform this code
 		//       fails, because the stack given to asCGeneric is not prepared with two 64bit arguments.
 
@@ -5106,7 +5147,7 @@ bool asCScriptEngine::CallGlobalFunctionRetBool(void *param1, void *param2, asSS
 	}
 }
 
-void *asCScriptEngine::CallAlloc(const asCObjectType *type)
+void *asCScriptEngine::CallAlloc(const asCObjectType *type) const
 {
 	// Allocate 4 bytes as the smallest size. Otherwise CallSystemFunction may try to
 	// copy a DWORD onto a smaller memory block, in case the object type is return in registers.
@@ -5115,26 +5156,23 @@ void *asCScriptEngine::CallAlloc(const asCObjectType *type)
 	asUINT size = type->size;
 	if( size & 0x3 )
 		size += 4 - (size & 0x3);
-	
-	void* ptr = nullptr;
 
 #ifndef WIP_16BYTE_ALIGN
 #if defined(AS_DEBUG)
-	ptr = ((asALLOCFUNCDEBUG_t)userAlloc)(size, __FILE__, __LINE__);
+	return ((asALLOCFUNCDEBUG_t)userAlloc)(size, __FILE__, __LINE__);
 #else
-	ptr = userAlloc(size);
+	return userAlloc(size);
 #endif
 #else
 #if defined(AS_DEBUG)
-	ptr = ((asALLOCALIGNEDFUNCDEBUG_t)userAllocAligned)(size, type->alignment, __FILE__, __LINE__);
+	return ((asALLOCALIGNEDFUNCDEBUG_t)userAllocAligned)(size, type->alignment, __FILE__, __LINE__);
 #else
-	ptr = userAllocAligned(size, type->alignment);
+	return userAllocAligned(size, type->alignment);
 #endif
 #endif
-	return ptr;
 }
 
-void asCScriptEngine::CallFree(void *obj)
+void asCScriptEngine::CallFree(void *obj) const
 {
 #ifndef WIP_16BYTE_ALIGN
 	userFree(obj);
@@ -5428,6 +5466,28 @@ int asCScriptEngine::RefCastObject(void *obj, asITypeInfo *fromType, asITypeInfo
 	asCScriptFunction *universalCastFunc = 0;
 	asCObjectType *from = CastToObjectType(reinterpret_cast< asCTypeInfo*>(fromType));
 	if( from == 0 ) return asINVALID_ARG;
+	asCObjectType *to = CastToObjectType(reinterpret_cast<asCTypeInfo*>(toType));
+	if( to == 0 ) return asINVALID_ARG;
+
+	// A script handle addresses the asCScriptObject suffix; a native handle
+	// addresses the prefix of the same allocation.
+	if( (from->flags & asOBJ_SCRIPT_OBJECT) && to->nativeType && !(to->flags & asOBJ_SCRIPT_OBJECT) && from->DerivesFrom(to) )
+	{
+		asCScriptObject *scriptObject = reinterpret_cast<asCScriptObject*>(obj);
+		*newPtr = reinterpret_cast<asBYTE*>(obj) - to->nativeScriptObjectOffset;
+		scriptObject->AddRef();
+		return asSUCCESS;
+	}
+	if( from->nativeType && !(from->flags & asOBJ_SCRIPT_OBJECT) && (to->flags & asOBJ_SCRIPT_OBJECT) && !useOnlyImplicitCast )
+	{
+		asCScriptObject *scriptObject = reinterpret_cast<asCScriptObject*>(nativeManagement->GetScriptObject(obj));
+		if( scriptObject && scriptObject->objType && scriptObject->objType->DerivesFrom(to) )
+		{
+			*newPtr = scriptObject;
+			scriptObject->AddRef();
+		}
+		return asSUCCESS;
+	}
 	for( asUINT n = 0; n < from->methods.GetLength(); n++ )
 	{
 		asCScriptFunction *func = scriptFunctions[from->methods[n]];
@@ -5708,7 +5768,7 @@ int asCScriptEngine::CallScriptObjectMethod(void *obj, int funcId)
 void *asCScriptEngine::CreateUninitializedScriptObject(const asITypeInfo *type)
 {
 	// This function only works for script classes. Registered types cannot be created this way.
-	if( type == 0 || (!(type->GetFlags() & asOBJ_SCRIPT_OBJECT) && !(type->GetFlags() & asOBJ_APP_NATIVE_INHERITANCE)) )
+	if( type == 0 || !(type->GetFlags() & asOBJ_SCRIPT_OBJECT) )
 		return 0;
 
 	asCObjectType *objType = CastToObjectType(const_cast<asCTypeInfo*>(reinterpret_cast<const asCTypeInfo*>(type)));
@@ -5877,6 +5937,11 @@ void asCScriptEngine::AddRefScriptObject(void *obj, const asITypeInfo *type)
 	else
 	{
 		asCObjectType *objType = CastToObjectType(const_cast<asCTypeInfo*>(ti));
+		if( objType && objType->nativeType && !(objType->flags & asOBJ_SCRIPT_OBJECT) )
+		{
+			asCScriptObject *scriptObject = reinterpret_cast<asCScriptObject*>(nativeManagement->GetScriptObject(obj));
+			if( scriptObject ) { scriptObject->AddRef(); return; }
+		}
 		if (objType && objType->beh.addref)
 		{
 			// Call the addref behaviour
@@ -5899,6 +5964,11 @@ void asCScriptEngine::ReleaseScriptObject(void *obj, const asITypeInfo *type)
 	else
 	{
 		asCObjectType *objType = CastToObjectType(const_cast<asCTypeInfo*>(ti));
+		if( objType && objType->nativeType && !(objType->flags & asOBJ_SCRIPT_OBJECT) )
+		{
+			asCScriptObject *scriptObject = reinterpret_cast<asCScriptObject*>(nativeManagement->GetScriptObject(obj));
+			if( scriptObject ) { scriptObject->Release(); return; }
+		}
 		if (objType && objType->flags & asOBJ_REF)
 		{
 			asASSERT((objType->flags & asOBJ_NOCOUNT) || objType->beh.release);

@@ -1,6 +1,6 @@
 /*
    AngelCode Scripting Library
-   Copyright (c) 2003-2025 Andreas Jonsson
+   Copyright (c) 2003-2026 Andreas Jonsson
 
    This software is provided 'as-is', without any express or implied
    warranty. In no event will the authors be held liable for any
@@ -75,6 +75,7 @@ public:
 		memset(instrCount, 0, sizeof(instrCount));
 		memset(instrCount2, 0, sizeof(instrCount2));
 		lastBC = 255;
+		outputDebug = false;
 	}
 
 	~asCDebugStats()
@@ -209,6 +210,19 @@ asCContext::asCContext(asCScriptEngine *engine, bool holdRef)
 	m_regs.ctx                  = this;
 	m_regs.objectRegister       = 0;
 	m_regs.objectType           = 0;
+	m_argsOnStackCacheFunc      = 0;
+	m_argsOnStackCacheProgPos   = 0;
+	m_argumentsSize             = 0;
+	m_doAbort                   = false;
+	m_exceptionCallbackObj      = 0;
+	m_exceptionLine             = 0;
+	m_exceptionColumn           = 0;
+	m_exceptionFunction         = 0;
+	m_exceptionSectionIdx       = 0;
+	m_externalSuspendRequest    = false;
+	m_lineCallbackObj           = 0;
+	m_returnValueSize           = 0;
+	m_stackIndex                = 0;
 }
 
 asCContext::~asCContext()
@@ -700,6 +714,9 @@ int asCContext::Prepare(asIScriptFunction *func)
 
 	// Release the returned object (if any)
 	CleanReturnObject();
+
+	// Make sure the engine is prepared. It may be that additional interface has been registered after the context was created
+	m_engine->PrepareEngine();
 
 	// Check if there has been a previous function prepared
 	if (m_initialFunction)
@@ -1611,8 +1628,7 @@ asCScriptFunction *asCContext::GetRealFunc(asCScriptFunction * currentFunction, 
 		}
 		else
 		{
-			asCObjectType* objType = obj->objType();
-
+			asCObjectType *objType = obj->objType;
 			asCScriptFunction * realFunc = 0;
 
 			if( currentFunction->funcType == asFUNC_VIRTUAL )
@@ -2164,7 +2180,7 @@ void asCContext::CallInterfaceMethod(asCScriptFunction *func)
 		return;
 	}
 
-	asCObjectType *objType = obj->objType();
+	asCObjectType *objType = obj->objType;
 
 	// Search the object type for a function that matches the interface function
 	asCScriptFunction *realFunc = 0;
@@ -2205,24 +2221,13 @@ void asCContext::CallInterfaceMethod(asCScriptFunction *func)
 
 		asASSERT( realFunc->signatureId == func->signatureId );
 	}
-	else if( func->funcType == asFUNC_SYSTEM )
-	{
-		realFunc = objType && func->vfTableIdx != -1 ? objType->virtualFunctionTable[func->vfTableIdx] : func;
-	}
 	else // if( func->funcType == asFUNC_VIRTUAL )
 	{
 		realFunc = objType->virtualFunctionTable[func->vfTableIdx];
 	}
 
 	// Then call the true script function
-	if(realFunc->GetFuncType() == asFUNC_SYSTEM)
-	{
-		m_regs.stackPointer += CallSystemFunction(realFunc->GetId(), this);
-	}
-	else
-	{
-		CallScriptFunction(realFunc);
-	}
+	CallScriptFunction(realFunc);
 }
 
 #if AS_USE_COMPUTED_GOTOS
@@ -2237,6 +2242,11 @@ void asCContext::CallInterfaceMethod(asCScriptFunction *func)
 
 void asCContext::ExecuteNext()
 {
+#if defined(_MSC_VER) && defined(__clang__)
+// Disable the warning about use of HUGE_VAL
+#pragma GCC diagnostic ignored "-Wnan-infinity-disabled"
+#endif
+
 #if AS_USE_COMPUTED_GOTOS
 static const void *const dispatch_table[256] = {
 &&INSTRUCTION(asBC_PopPtr),		&&INSTRUCTION(asBC_PshGPtr),	&&INSTRUCTION(asBC_PshC4),		&&INSTRUCTION(asBC_PshV4),
@@ -3138,11 +3148,24 @@ static const void *const dispatch_table[256] = {
 				m_regs.stackPointer      = l_sp;
 				m_regs.stackFramePointer = l_fp;
 
-				// Pre-allocate the memory
-				asDWORD *mem = (asDWORD*)m_engine->CallAlloc(objType);
-
-				// Pre-initialize the memory by calling the constructor for asCScriptObject
-				ScriptObject_Construct(objType, (asCScriptObject*)mem);
+				// A native base owns the allocation and reserves the script suffix.
+				asDWORD *mem = 0;
+				if( objType->nativeType )
+				{
+					void *native = m_engine->nativeManagement->Create(objType, objType->size);
+					if( native == 0 || m_engine->nativeManagement->GetScriptObject(native) == 0 )
+					{
+						SetInternalException("Failed to create native script object");
+						return;
+					}
+					mem = (asDWORD*)m_engine->nativeManagement->GetScriptObject(native);
+					ScriptObject_ConstructNative(objType, (asCScriptObject*)mem, native);
+				}
+				else
+				{
+					mem = (asDWORD*)m_engine->CallAlloc(objType);
+					ScriptObject_Construct(objType, (asCScriptObject*)mem);
+				}
 
 				// Call the constructor to initalize the memory
 				asCScriptFunction *f = m_engine->scriptFunctions[func];
@@ -3214,7 +3237,7 @@ static const void *const dispatch_table[256] = {
 						m_regs.stackFramePointer = l_fp;
 
 						m_engine->CallFree(mem);
-						*a = 0;
+						if( a ) *a = 0;
 
 						return;
 					}
@@ -4007,12 +4030,12 @@ static const void *const dispatch_table[256] = {
 				asDWORD typeId = asBC_DWORDARG(l_bc);
 
 				asCScriptObject *obj = (asCScriptObject *)* a;
-				asCObjectType *objType = obj->objType();
+				asCObjectType *objType = obj->objType;
 				asCObjectType *to = m_engine->GetObjectTypeFromTypeId(typeId);
 
 				// This instruction can only be used with script classes and interfaces
-				asASSERT( objType->flags & (asOBJ_SCRIPT_OBJECT | asOBJ_APP_NATIVE_INHERITANCE) );
-				asASSERT( to->flags & (asOBJ_SCRIPT_OBJECT | asOBJ_APP_NATIVE_INHERITANCE));
+				asASSERT( objType->flags & asOBJ_SCRIPT_OBJECT );
+				asASSERT( to->flags & asOBJ_SCRIPT_OBJECT );
 
 				if( objType->Implements(to) || objType->DerivesFrom(to) )
 				{
@@ -4359,7 +4382,7 @@ static const void *const dispatch_table[256] = {
 	INSTRUCTION(asBC_CallPtr):
 		{
 			// Get the function pointer from the local variable
-			asCScriptFunction *func = *(asCScriptFunction**)(l_fp - asBC_SWORDARG0(l_bc));
+			asCScriptFunction *func = *(asCScriptFunction**)(l_fp - asBC_SWORDARG1(l_bc));
 
 			// Need to move the values back to the context
 			m_regs.programPointer    = l_bc;
@@ -4369,7 +4392,7 @@ static const void *const dispatch_table[256] = {
 			if( func == 0 )
 			{
 				// Need to update the program pointer anyway for the exception handler
-				m_regs.programPointer++;
+				m_regs.programPointer += 2;
 
 				// Tell the exception handler to clean up the arguments to this method
 				m_needToCleanupArgs = true;
@@ -4382,7 +4405,7 @@ static const void *const dispatch_table[256] = {
 			{
 				if (func->funcType == asFUNC_SCRIPT)
 				{
-					m_regs.programPointer++;
+					m_regs.programPointer += 2;
 					CallScriptFunction(func);
 				}
 				else if (func->funcType == asFUNC_DELEGATE)
@@ -4400,11 +4423,11 @@ static const void *const dispatch_table[256] = {
 
 						// Update program position after the call so the line number
 						// is correct in case the system function queries it
-						m_regs.programPointer++;
+						m_regs.programPointer += 2;
 					}
 					else
 					{
-						m_regs.programPointer++;
+						m_regs.programPointer += 2;
 
 						// TODO: run-time optimize: The true method could be figured out when creating the delegate
 						CallInterfaceMethod(func->funcForDelegate);
@@ -4416,11 +4439,11 @@ static const void *const dispatch_table[256] = {
 
 					// Update program position after the call so the line number
 					// is correct in case the system function queries it
-					m_regs.programPointer++;
+					m_regs.programPointer += 2;
 				}
 				else if (func->funcType == asFUNC_IMPORTED)
 				{
-					m_regs.programPointer++;
+					m_regs.programPointer += 2;
 					int funcId = m_engine->importedFunctions[func->id & ~FUNC_IMPORTED]->boundFunctionId;
 					if (funcId > 0)
 						CallScriptFunction(m_engine->scriptFunctions[funcId]);
@@ -5381,7 +5404,7 @@ void asCContext::CleanArgsOnStack()
 
 	// Determine what function was being called
 	asCScriptFunction *func = 0;
-	asBYTE bc = *(asBYTE*)prevInstr;
+	asBYTE bc = prevInstr ? *(asBYTE*)prevInstr : 0;
 	if( bc == asBC_CALL || bc == asBC_CALLSYS || bc == asBC_CALLINTF )
 	{
 		int funcId = asBC_INTARG(prevInstr);
@@ -5395,7 +5418,7 @@ void asCContext::CleanArgsOnStack()
 	else if( bc == asBC_CallPtr )
 	{
 		asUINT v;
-		int var = asBC_SWORDARG0(prevInstr);
+		int var = asBC_SWORDARG1(prevInstr);
 
 		// Find the funcdef from the local variable
 		for( v = 0; v < m_currentFunction->scriptData->variables.GetLength(); v++ )

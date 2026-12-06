@@ -1,6 +1,6 @@
 /*
    AngelCode Scripting Library
-   Copyright (c) 2003-2025 Andreas Jonsson
+   Copyright (c) 2003-2026 Andreas Jonsson
 
    This software is provided 'as-is', without any express or implied
    warranty. In no event will the authors be held liable for any
@@ -224,6 +224,9 @@
 // AS_ARM64
 // Use assembler code for the ARM64/AArch64 CPU family
 
+// AS_ARM64_MSVC
+// Use MSVC assembler code for ARM64/AArch64 CPU family
+
 // AS_RISCV64
 // Use assembler code for the RISC-V 64bit CPU family
 
@@ -442,7 +445,7 @@
 		#pragma warning( disable : 4786 )
 	#endif
 
-	#ifdef _M_X64
+	#if defined(_M_X64) || defined(_M_ARM64)
 		#define MULTI_BASE_OFFSET(x) (*((const asDWORD*)(&x)+2))
 		#define VIRTUAL_BASE_OFFSET(x) (*((const asDWORD*)(&x)+4))
 	#else
@@ -452,6 +455,14 @@
 	#define HAVE_VIRTUAL_BASE_OFFSET
 	#define THISCALL_RETURN_SIMPLE_IN_MEMORY
 	#define THISCALL_PASS_OBJECT_POINTER_IN_ECX
+
+	// Enable use of computed gotos by default
+	#ifndef AS_USE_COMPUTED_GOTOS
+		// When compiling with clang-cl we can use computed gotos, but not when using the MSVC native compiler
+		#if defined(__clang__) 
+			#define AS_USE_COMPUTED_GOTOS 1
+		#endif
+	#endif
 
 	// http://www.madewithmarmalade.com/
 	#if defined(__S3E__)
@@ -537,8 +548,19 @@
 
 	#if defined(_M_ARM64)
 		#define AS_ARM64
+		#define AS_ARM64_MSVC
 
-		// TODO: MORE HERE
+		#undef STDCALL
+		#define STDCALL
+
+		#undef AS_NO_THISCALL_FUNCTOR_METHOD
+
+		#define HAS_128_BIT_PRIMITIVES
+
+		#undef COMPLEX_MASK
+		#define COMPLEX_MASK (asOBJ_APP_CLASS_COPY_CONSTRUCTOR | asOBJ_APP_ARRAY)
+		#undef COMPLEX_RETURN_MASK
+		#define COMPLEX_RETURN_MASK (asOBJ_APP_CLASS_CONSTRUCTOR | asOBJ_APP_CLASS_DESTRUCTOR | asOBJ_APP_CLASS_ASSIGNMENT | asOBJ_APP_ARRAY | asOBJ_APP_CLASS_MORE_CONSTRUCTORS)
 	#endif
 
 	#ifndef COMPLEX_MASK
@@ -861,10 +883,6 @@
 			#define COMPLEX_RETURN_MASK (asOBJ_APP_CLASS_DESTRUCTOR | asOBJ_APP_CLASS_COPY_CONSTRUCTOR | asOBJ_APP_ARRAY)
 			#define AS_LARGE_OBJS_PASSED_BY_REF
 			#define AS_LARGE_OBJ_MIN_SIZE 5
-			#ifdef __clang__
-				// On X64 the stack unwind is currently not working for exceptions
-				#define AS_NO_EXCEPTIONS
-			#endif
 			// STDCALL is not available on 64bit Mac
 			#undef STDCALL
 			#define STDCALL
