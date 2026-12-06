@@ -169,4 +169,19 @@ export namespace Trinex::etl
 
 	template<typename T, template<typename...> typename Template>
 	inline constexpr bool is_specialization_of_v = is_specialization_of<T, Template>::value;
+
+	template<typename T, bool IsPointer = etl::is_pointer_v<etl::remove_cvref_t<T>>>
+	struct bare_type
+	{
+		using type = etl::remove_cvref_t<T>;
+	};
+
+	template<typename T>
+	struct bare_type<T, true>
+	{
+		using type = typename bare_type<etl::remove_pointer_t<etl::remove_cvref_t<T>>>::type;
+	};
+
+	template<typename T>
+	using bare_type_t = typename bare_type<T>::type;
 } // namespace Trinex::etl

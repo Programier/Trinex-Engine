@@ -1,20 +1,2 @@
 export module Trinex.Core.Reflection;
-
-export import :ArrayType;
-export import :Class;
-export import :ConstType;
-export import :ContainerType;
-export import :Enum;
-export import :Function;
-export import :FunctionSet;
-export import :IndirectionType;
-export import :IndirectResolver;
-export import :NativeFunction;
-export import :Object;
-export import :Of;
-export import :Property;
-export import :Scope;
-export import :Struct;
-export import :TemplateType;
-export import :Type;
-export import :TypeRegistry;
+export import :Partitions;

@@ -1,8 +1,8 @@
 module Trinex.Core.Reflection:Generated;
-import Trinex.Core.Reflection;
 import Trinex.Core.RefCounted;
 import Trinex.Core.ETL;
 import Trinex.Core.Memory;
+import :Partitions;
 
 extern "C++" namespace Trinex::Refl
 {
@@ -578,10 +578,13 @@ extern "C++" namespace Trinex::Refl
 			result.reserve(count);
 
 			auto append = [&]<typename T>() {
-				// if (auto* reflection = struct_of<T>())
-				// {
-				// 	result.emplace_back(retain_ref(reflection));
-				// }
+				if constexpr (etl::is_class_v<T>)
+				{
+					if (auto* reflection = static_cast<Struct*>(TypeRegistry::instance()->find<T>()))
+					{
+						result.emplace_back(retain_ref(reflection));
+					}
+				}
 			};
 
 			(append.template operator()<Args>(), ...);

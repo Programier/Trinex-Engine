@@ -427,9 +427,6 @@ namespace Reflector
 
 	static void generate_accessor(CodeWriter* writer, const Scope* object)
 	{
-		if (object->is_a(ObjectKind::Module))
-			return;
-
 		// Injection
 		bool add_separator = false;
 
@@ -526,6 +523,45 @@ namespace Reflector
 			}
 		}
 		writer->line("};\n");
+
+		// extern declarations
+
+		for (Object* child : object->objects)
+		{
+			auto id = reinterpret_cast<std::uintptr_t>(child);
+
+			if (child->is_a(ObjectKind::Property))
+			{
+				writer->line("using Prop$0 = Generated::MemberProperty<$1, Property>;", id, ResolvedPathOf(child));
+				writer->line("extern template Type* TypeOf<etl::bare_type_t<Prop$0::Type>>::resolve();\n", id);
+			}
+			else if (auto func = dynamic_cast<Function*>(child))
+			{
+				writer->line("using Func$0 = Generated::Function<$1, NativeFunction>;", id, ResolvedPathOf(child));
+				writer->line("extern template Type* TypeOf<etl::bare_type_t<Func$0::ReturnType>>::resolve();", id);
+
+				const bool is_method         = object->is_a(ObjectKind::Class) && !(func->flags & Function::Static);
+				const std::size_t arg_offset = is_method ? 1 : 0;
+
+				for (std::size_t index = 0; index < arg_offset + func->args.size(); ++index)
+				{
+					writer->line("extern template Type* TypeOf<etl::bare_type_t<Func$0::ArgumentType<$1>>>::resolve();", id,
+					             index);
+				}
+
+				writer->line();
+			}
+		}
+
+		// Recurse
+
+		for (Object* child : object->objects)
+		{
+			if (auto scope = dynamic_cast<Scope*>(child))
+			{
+				generate_accessor(writer, scope);
+			}
+		}
 	}
 
 	static void generate_function_sets(CodeWriter* writer, const Scope* object)
@@ -623,13 +659,14 @@ namespace Reflector
 
 	static void generate_property(CodeWriter* writer, const Property* object)
 	{
+
 		writer->line("template<>");
 		writer->line("trinex_export Property* property_of<$0>()", ResolvedPathOf(object));
 		writer->line("{");
 		{
 			auto scope = writer->scope();
-			writer->line("using Prop = Generated::MemberProperty<$0, Property>;\n", ResolvedPathOf(object));
-			writer->line("static Prop prop(\"$0\", type_of<Prop::Type>(), 0, $1);", object->name, ReflectionOf(object->owner));
+			writer->line("static Prop$1 prop(\"$0\", type_of<Prop$1::Type>(), 0, $2);", object->name, object->id(),
+			             ReflectionOf(object->owner));
 			writer->line("return &prop;");
 		}
 		writer->line("}\n");
@@ -642,7 +679,7 @@ namespace Reflector
 		writer->line("{");
 		{
 			auto scope = writer->scope();
-			writer->line("using Func = Generated::Function<$0, NativeFunction>;\n", ResolvedPathOf(object));
+			writer->line("using Func = Func$0;\n", object->id());
 
 			writer->line("static Ref<Function> func = adopt_ref([]");
 			writer->line("{");
@@ -728,8 +765,7 @@ namespace Reflector
 		}
 
 		writer->line("template<>");
-		writer->line("struct trinex_export ReflectionResolver<$0> : public Generated::ClassReflection<$0>",
-		             ResolvedPathOf(object));
+		writer->line("struct ReflectionResolver<$0> : public Generated::ClassReflection<$0>", ResolvedPathOf(object));
 		writer->line("{");
 		{
 			auto scope = writer->scope();
@@ -761,7 +797,6 @@ namespace Reflector
 	static void generate_reflection(CodeWriter* writer, const Scope* scope)
 	{
 		generate_function_sets(writer, scope);
-		generate_accessor(writer, scope);
 
 		for (const Object* object : scope->objects)
 		{
@@ -832,12 +867,14 @@ namespace Reflector
 		import("Trinex.Core.Reflection");
 		import("Trinex.Core.LifeCycle");
 		import(":Generated");
+		import(":Partitions");
 		writer->line();
 
 		writer->line("namespace Trinex::Refl");
 		writer->line("{");
 		{
 			auto indent = writer->scope();
+			generate_accessor(writer, module);
 			generate_reflection(writer, module);
 
 			writer->line("trinex_on_register()");
