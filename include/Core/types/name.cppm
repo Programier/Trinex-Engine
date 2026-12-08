@@ -1,5 +1,3 @@
-module;
-#include <Core/definitions.hpp>
 export module Trinex.Core.Types.Name;
 export import Trinex.Core.Types;
 export import Trinex.Core.ETL;
@@ -103,5 +101,17 @@ export namespace Trinex
 		inline bool operator>=(const Name& name) const { return m_id >= name.m_id; }
 
 		//bool serialize(Archive& ar);
+	};
+
+	template<>
+	struct StringFormatter<Name> : StringFormatter<StringView>
+	{
+		using Base = StringFormatter<StringView>;
+
+		template<typename FormatContext>
+		auto format(const Name& value, FormatContext& context) const
+		{
+			return Base::format(value.to_string(), context);
+		}
 	};
 } // namespace Trinex

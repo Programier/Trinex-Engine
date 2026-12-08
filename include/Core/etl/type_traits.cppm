@@ -79,6 +79,7 @@ export namespace Trinex::etl
 	using std::remove_reference_t;
 	using std::true_type;
 	using std::type_identity;
+	using std::type_identity_t;
 	using std::underlying_type_t;
 
 	// ============================================================================

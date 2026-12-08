@@ -10,7 +10,7 @@ namespace Trinex
 {
 	[[noreturn]] static void allocation_failure(usize size, usize alignment, SourceLocation location = SourceLocation::current())
 	{
-		String msg = Strings::format("Failed to allocate memory, size = {}, alignment = {}", size, alignment);
+		String msg = etl::format("Failed to allocate memory, size = {}, alignment = {}", size, alignment);
 		Assert::failure(msg, location);
 	}
 

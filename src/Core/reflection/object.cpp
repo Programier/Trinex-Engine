@@ -42,7 +42,7 @@ extern "C++"
 
 			while (!path.empty())
 			{
-				const StringView entry = Strings::split(path, "::");
+				const StringView entry = etl::split(path, "::");
 
 				if (entry.empty())
 					return nullptr;

@@ -38,4 +38,9 @@ export namespace Trinex
 	struct NotEqualTo : std::not_equal_to<T>
 	{
 	};
+
+	namespace etl
+	{
+		using std::invoke;
+	}
 } // namespace Trinex

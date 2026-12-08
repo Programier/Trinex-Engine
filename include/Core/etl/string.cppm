@@ -215,7 +215,30 @@ export namespace Trinex
 		return FixedString<N>(lhs) + rhs;
 	}
 
-	namespace Strings
+	template<typename T>
+	class StringFormatArgument
+	{
+	public:
+		using value_type = std::remove_cvref_t<T>;
+		constexpr StringFormatArgument(const value_type& value) noexcept : m_value(value) {}
+		constexpr const value_type& value() const noexcept { return m_value; }
+
+	private:
+		const value_type& m_value;
+	};
+
+	template<typename... Args>
+	using FormatString = std::format_string<StringFormatArgument<Args>...>;
+
+	using StringFormatContext      = std::format_context;
+	using StringFormatParseContext = std::format_parse_context;
+
+	template<typename T>
+	struct StringFormatter : std::formatter<T, char>
+	{
+	};
+
+	namespace etl
 	{
 		trinex_api StringView trim(std::string_view value);
 		trinex_api StringView lstrip(const StringView& line, const StringView& chars = " \t\n\r");
@@ -242,20 +265,6 @@ export namespace Trinex
 			return result;
 		}
 
-		template<typename... Args>
-		bool format_to(String& stream, std::format_string<Args...> fmt, Args&&... args)
-		{
-			std::format_to(std::back_inserter(stream), fmt, std::forward<Args>(args)...);
-
-			return true;
-		}
-
-		template<typename... Args>
-		String format(std::format_string<Args...> fmt, Args&&... args)
-		{
-			return std::format(fmt, std::forward<Args>(args)...);
-		}
-
 		trinex_api usize parse(StringView text, bool& value);
 		trinex_api usize parse(StringView text, i64& value);
 		trinex_api usize parse(StringView text, u64& value);
@@ -265,5 +274,45 @@ export namespace Trinex
 		trinex_api bool format(String& stream, i64 value);
 		trinex_api bool format(String& stream, u64 value);
 		trinex_api bool format(String& stream, f64 value);
-	} // namespace Strings
+
+		template<typename... Args>
+		bool format_to(String& stream, FormatString<Args...> fmt, Args&&... args)
+		{
+			std::format_to(std::back_inserter(stream), fmt, StringFormatArgument<Args>(args)...);
+			return true;
+		}
+
+		template<typename... Args>
+		String format(FormatString<Args...> fmt, Args&&... args)
+		{
+			return std::format(fmt, StringFormatArgument<Args>(args)...);
+		}
+
+		template<typename... Args>
+		bool vformat_to(String& stream, StringView fmt, Args&&... args)
+		{
+			std::vformat_to(std::back_inserter(stream), fmt, std::make_format_args(args...));
+			return true;
+		}
+
+		template<typename... Args>
+		String vformat(StringView fmt, Args&&... args)
+		{
+			return std::vformat(fmt, std::make_format_args(args...));
+		}
+	} // namespace etl
 } // namespace Trinex
+
+namespace std
+{
+	export template<typename T>
+	struct formatter<Trinex::StringFormatArgument<T>, char> : public Trinex::StringFormatter<std::remove_cvref_t<T>>
+	{
+		using Base = Trinex::StringFormatter<std::remove_cvref_t<T>>;
+
+		constexpr auto format(const Trinex::StringFormatArgument<T>& argument, Trinex::StringFormatContext& context) const
+		{
+			return Base::format(argument.value(), context);
+		}
+	};
+} // namespace std

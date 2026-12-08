@@ -4,7 +4,7 @@ module Trinex.Core.ETL;
 
 namespace Trinex
 {
-	namespace Strings
+	namespace etl
 	{
 		template<typename T>
 		static usize parse_number(StringView text, T& value)
@@ -152,6 +152,6 @@ namespace Trinex
 		{
 			return format_number(stream, value);
 		}
-	} // namespace Strings
+	} // namespace etl
 
 } // namespace Trinex

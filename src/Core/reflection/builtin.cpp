@@ -16,7 +16,7 @@ extern "C++"
 				{
 					Value parsed = {};
 
-					if (usize count = Strings::parse(value, parsed))
+					if (usize count = etl::parse(value, parsed))
 					{
 						*static_cast<T*>(self) = static_cast<T>(parsed);
 						return count;
@@ -27,7 +27,7 @@ extern "C++"
 
 				static bool format(const Type*, const void* self, String& value)
 				{
-					return Strings::format(value, static_cast<Value>(*static_cast<const T*>(self)));
+					return etl::format(value, static_cast<Value>(*static_cast<const T*>(self)));
 				}
 			};
 
@@ -38,7 +38,7 @@ extern "C++"
 				{
 					bool parsed = false;
 
-					if (usize count = Strings::parse(value, parsed))
+					if (usize count = etl::parse(value, parsed))
 					{
 						*static_cast<bool*>(self) = parsed;
 						return count;
@@ -49,7 +49,7 @@ extern "C++"
 
 				static bool format(const Type*, const void* self, String& value)
 				{
-					return Strings::format(value, *static_cast<const bool*>(self));
+					return etl::format(value, *static_cast<const bool*>(self));
 				}
 			};
 
@@ -142,7 +142,7 @@ extern "C++"
 					trim(first);
 					trim(second);
 
-					if (Strings::parse(first, x) != first.size() || Strings::parse(second, y) != second.size())
+					if (etl::parse(first, x) != first.size() || etl::parse(second, y) != second.size())
 						return 0;
 
 					*static_cast<Vec2u*>(self) = {static_cast<u32>(x), static_cast<u32>(y)};
@@ -153,9 +153,9 @@ extern "C++"
 				{
 					const Vec2u& vector = *static_cast<const Vec2u*>(self);
 					value += '[';
-					Strings::format(value, static_cast<u64>(vector.x));
+					etl::format(value, static_cast<u64>(vector.x));
 					value += ", ";
-					Strings::format(value, static_cast<u64>(vector.y));
+					etl::format(value, static_cast<u64>(vector.y));
 					value += ']';
 					return true;
 				}

@@ -72,9 +72,8 @@ extern "C++"
 				}
 
 				String numeric;
-				return Strings::format(numeric, result) && instance->underlying()->parse(self, numeric) == numeric.size()
-				               ? position
-							   : 0;
+				return etl::format(numeric, result) && instance->underlying()->parse(self, numeric) == numeric.size() ? position
+				                                                                                                      : 0;
 			}
 
 			trinex_api bool format_enum(const Type* type, const void* self, String& value)
@@ -89,7 +88,7 @@ extern "C++"
 					return false;
 
 				i64 raw_value = 0;
-				if (Strings::parse(numeric, raw_value) != numeric.size())
+				if (etl::parse(numeric, raw_value) != numeric.size())
 					return false;
 
 				for (const EnumValue& entry : instance->values())
