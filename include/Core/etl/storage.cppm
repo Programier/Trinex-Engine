@@ -1,5 +1,7 @@
 export module Trinex.Core.ETL:Storage;
 export import Trinex.Core.Types;
+export import :TypeTraits;
+export import :Memory;
 
 export namespace Trinex
 {
@@ -17,9 +19,12 @@ export namespace Trinex
 		template<typename T, usize offset>
 		static consteval void validate()
 		{
-			static_assert(offset + sizeof(T) <= size, "Offset out of bounds");
-			static_assert(align % alignof(T) == 0, "Storage alignment is not compatible with T");
-			static_assert(offset % alignof(T) == 0, "Offset is not properly aligned for T");
+			if constexpr (!etl::is_void_v<T>)
+			{
+				static_assert(offset + sizeof(T) <= size, "Offset out of bounds");
+				static_assert(align % alignof(T) == 0, "Storage alignment is not compatible with T");
+				static_assert(offset % alignof(T) == 0, "Offset is not properly aligned for T");
+			}
 		}
 
 	public:
@@ -27,14 +32,30 @@ export namespace Trinex
 		T* ptr()
 		{
 			validate<T, offset>();
-			return trinex_launder(reinterpret_cast<T*>(data + offset));
+
+			if constexpr (etl::is_void_v<T>)
+			{
+				return reinterpret_cast<T*>(data + offset);
+			}
+			else
+			{
+				return etl::launder(reinterpret_cast<T*>(data + offset));
+			}
 		}
 
 		template<typename T, usize offset = 0>
 		const T* ptr() const
 		{
 			validate<T, offset>();
-			return trinex_launder(reinterpret_cast<const T*>(data + offset));
+
+			if constexpr (etl::is_void_v<T>)
+			{
+				return reinterpret_cast<const T*>(data + offset);
+			}
+			else
+			{
+				return etl::launder(reinterpret_cast<const T*>(data + offset));
+			}
 		}
 
 		template<typename T, usize offset = 0>
@@ -45,6 +66,12 @@ export namespace Trinex
 
 		template<typename T, usize offset = 0>
 		const T& as() const
+		{
+			return *ptr<T, offset>();
+		}
+
+		template<typename T, usize offset = 0>
+		T value() const
 		{
 			return *ptr<T, offset>();
 		}
