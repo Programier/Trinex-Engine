@@ -1,5 +1,6 @@
 export module Trinex.Core.FileSystem:Types;
 export import Trinex.Core.Types;
+export import Trinex.Core.ETL;
 
 export namespace Trinex::VFS
 {
@@ -7,11 +8,11 @@ export namespace Trinex::VFS
 	{
 		enum Enum : u8
 		{
+			Undefined = 0,
 			Read      = trinex_bit(0),
 			Write     = trinex_bit(1),
 			ReadWrite = Read | Write,
 			Append    = trinex_bit(2) | Write,
-			Recursive = trinex_bit(3),
 		};
 
 		trinex_bitfield_enum_struct(AccessFlags, u8);
@@ -62,4 +63,6 @@ export namespace Trinex::VFS
 		u64 modified_time = 0;
 		u64 created_time  = 0;
 	};
+
+	using WatchID = etl::ID<class Watcher>;
 } // namespace Trinex::VFS

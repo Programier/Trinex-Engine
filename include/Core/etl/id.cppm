@@ -21,7 +21,7 @@ export namespace Trinex::etl
 		}
 
 		[[nodiscard]]
-		constexpr bool valid() const noexcept
+		constexpr bool is_valid() const noexcept
 		{
 			return m_value != invalid_value;
 		}
@@ -29,7 +29,7 @@ export namespace Trinex::etl
 		[[nodiscard]]
 		explicit constexpr operator bool() const noexcept
 		{
-			return valid();
+			return is_valid();
 		}
 
 		[[nodiscard]]
