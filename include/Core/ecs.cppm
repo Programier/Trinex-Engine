@@ -3,7 +3,7 @@ module;
 #include <memory>
 #include <type_traits>
 
-export module Trinex.ECS;
+export module Trinex.Core.ECS;
 
 export namespace Trinex::ECS
 {

@@ -10,6 +10,8 @@ export namespace Trinex::etl
 		using mark_type  = Mark;
 		using value_type = Type;
 
+		static constexpr Type invalid = Type{0};
+
 		constexpr ID() noexcept = default;
 
 		explicit constexpr ID(Type value) noexcept : m_value(value) {}
@@ -23,7 +25,7 @@ export namespace Trinex::etl
 		[[nodiscard]]
 		constexpr bool is_valid() const noexcept
 		{
-			return m_value != invalid_value;
+			return m_value != invalid;
 		}
 
 		[[nodiscard]]
@@ -40,11 +42,7 @@ export namespace Trinex::etl
 
 		constexpr auto operator<=>(const ID&) const noexcept = default;
 
-		static constexpr Type invalid_value = Type{0};
-
-		static constexpr ID invalid() noexcept { return ID{invalid_value}; }
-
 	private:
-		Type m_value = invalid_value;
+		Type m_value = invalid;
 	};
 } // namespace Trinex::etl

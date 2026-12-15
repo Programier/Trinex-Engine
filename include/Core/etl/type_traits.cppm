@@ -49,6 +49,7 @@ export namespace Trinex::etl
 	using std::is_invocable_r;
 	using std::is_invocable_r_v;
 	using std::is_invocable_v;
+	using std::is_lvalue_reference;
 	using std::is_lvalue_reference_v;
 	using std::is_member_function_pointer_v;
 	using std::is_member_object_pointer_v;
@@ -69,6 +70,8 @@ export namespace Trinex::etl
 	using std::is_nothrow_move_constructible_v;
 	using std::is_pointer_v;
 	using std::is_reference_v;
+	using std::is_rvalue_reference;
+	using std::is_rvalue_reference_v;
 	using std::is_same;
 	using std::is_same_v;
 	using std::is_signed;

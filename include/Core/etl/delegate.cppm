@@ -2,6 +2,7 @@ export module Trinex.Core.ETL:Delegate;
 export import :Concepts;
 export import :Storage;
 export import :Utility;
+export import :TypeTraits;
 
 export namespace Trinex
 {
@@ -599,19 +600,8 @@ export namespace Trinex
 		using Handle       = DelegateHandle;
 
 	private:
-		template<typename T>
-		struct IsRValueReference
-		{
-			static constexpr bool value = false;
-		};
-
-		template<typename T>
-		struct IsRValueReference<T&&>
-		{
-			static constexpr bool value = true;
-		};
-
-		static_assert((!IsRValueReference<Args>::value && ...), "MulticastDelegate does not support rvalue-reference arguments");
+		static_assert((!etl::is_rvalue_reference_v<Args> && ...),
+		              "MulticastDelegate does not support rvalue-reference arguments");
 
 	private:
 		struct Node
