@@ -56,6 +56,19 @@ export namespace Trinex
 			container_type::erase(last_unique, container_type::end());
 		}
 
+		template<typename LookupKey, typename... Args>
+		    requires(is_lookup_key<LookupKey>)
+		constexpr Pair<iterator, bool> emplace_with_lookup(const LookupKey& lookup_key, Args&&... args)
+		{
+			Compare compare;
+			auto it = etl::lower_bound(begin(), end(), lookup_key, compare);
+
+			if (it != end() && !compare(lookup_key, *it))
+				return {it, false};
+
+			return {container_type::emplace(it, etl::forward<Args>(args)...), true};
+		}
+
 	public:
 		FlatSet() = default;
 
@@ -191,15 +204,19 @@ export namespace Trinex
 
 		constexpr Pair<iterator, bool> insert(const T& value)
 		{
-			Compare compare;
+			return emplace_with_lookup(value, value);
+		}
 
-			auto it = etl::lower_bound(begin(), end(), value, compare);
+		constexpr Pair<iterator, bool> insert(T&& value)
+		{
+			return emplace_with_lookup(value, etl::move(value));
+		}
 
-			if (it == end() || compare(value, *it))
-			{
-				return {container_type::insert(it, value), true};
-			}
-			return {it, false};
+		template<typename... Args>
+		constexpr Pair<iterator, bool> emplace(Args&&... args)
+		{
+			T value(etl::forward<Args>(args)...);
+			return emplace_with_lookup(value, etl::move(value));
 		}
 
 		template<class InputIterator, typename = container_type::template RequireInputIter<InputIterator>>

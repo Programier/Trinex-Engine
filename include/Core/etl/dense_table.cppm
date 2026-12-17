@@ -11,6 +11,11 @@ export namespace Trinex
 	         typename AllocatorType = HeapAllocator::Adapter<T>>
 	class DenseHashTable
 	{
+	private:
+		struct Node;
+		template<typename NodeType>
+		class Iterator;
+
 	public:
 		using key_type               = T;
 		using value_type             = T;
@@ -22,34 +27,131 @@ export namespace Trinex
 		using const_reference        = const T&;
 		using pointer                = T*;
 		using const_pointer          = const T*;
-		using iterator               = typename container_type::iterator;
-		using const_iterator         = typename container_type::const_iterator;
-		using reverse_iterator       = typename container_type::reverse_iterator;
-		using const_reverse_iterator = typename container_type::const_reverse_iterator;
+		using iterator               = Iterator<Node>;
+		using const_iterator         = Iterator<const Node>;
+		using reverse_iterator       = etl::reverse_iterator<iterator>;
+		using const_reverse_iterator = etl::reverse_iterator<const_iterator>;
 		using size_type              = typename container_type::size_type;
 		using difference_type        = typename container_type::difference_type;
 
 	private:
-		using IndexArray = Array<size_type>;
-
 		static constexpr size_type npos = etl::numeric_limits<size_type>::max();
 
-		container_type m_values;
-		IndexArray m_next;
-		IndexArray m_buckets;
+		struct Node
+		{
+			size_type next = npos;
+			T value;
 
-		constexpr size_type bucket_for_hash(size_type hash) const { return hash & (m_buckets.size() - 1); }
+			template<typename... Args>
+			constexpr Node(size_type next_index, Args&&... args) : next(next_index), value(etl::forward<Args>(args)...)
+			{}
+		};
+
+		template<typename NodeType>
+		class Iterator
+		{
+			template<typename>
+			friend class Iterator;
+
+			NodeType* m_node = nullptr;
+
+			explicit constexpr Iterator(NodeType* node) : m_node(node) {}
+			friend class DenseHashTable;
+
+		public:
+			using value_type        = T;
+			using difference_type   = typename container_type::difference_type;
+			using pointer           = decltype(&etl::declval<NodeType&>().value);
+			using reference         = decltype((etl::declval<NodeType&>().value));
+			using iterator_category = etl::random_access_iterator_tag;
+
+			constexpr Iterator() = default;
+
+			template<typename OtherNode>
+			    requires requires(OtherNode* node) { static_cast<NodeType*>(node); }
+			constexpr Iterator(const Iterator<OtherNode>& other) : m_node(other.m_node)
+			{}
+
+			constexpr reference operator*() const { return m_node->value; }
+			constexpr pointer operator->() const { return &m_node->value; }
+			constexpr reference operator[](difference_type offset) const { return (*this + offset).operator*(); }
+			constexpr Iterator& operator++()
+			{
+				++m_node;
+				return *this;
+			}
+			constexpr Iterator operator++(int)
+			{
+				Iterator copy(*this);
+				++(*this);
+				return copy;
+			}
+			constexpr Iterator& operator--()
+			{
+				--m_node;
+				return *this;
+			}
+			constexpr Iterator operator--(int)
+			{
+				Iterator copy(*this);
+				--(*this);
+				return copy;
+			}
+			constexpr Iterator& operator+=(difference_type offset)
+			{
+				m_node += offset;
+				return *this;
+			}
+			constexpr Iterator& operator-=(difference_type offset)
+			{
+				m_node -= offset;
+				return *this;
+			}
+			constexpr Iterator operator+(difference_type offset) const
+			{
+				Iterator copy(*this);
+				return copy += offset;
+			}
+			constexpr Iterator operator-(difference_type offset) const
+			{
+				Iterator copy(*this);
+				return copy -= offset;
+			}
+			constexpr difference_type operator-(const Iterator& other) const { return m_node - other.m_node; }
+			constexpr bool operator==(const Iterator& other) const { return m_node == other.m_node; }
+			constexpr auto operator<=>(const Iterator& other) const { return m_node <=> other.m_node; }
+		};
+
+		using IndexAllocator        = typename AllocatorType::template rebind<size_type>::other;
+		using NodeAllocator         = typename AllocatorType::template rebind<Node>::other;
+		using sparse_container_type = Array<size_type, IndexAllocator>;
+		using packed_container_type = Array<Node, NodeAllocator>;
+
+		sparse_container_type m_sparse;
+		packed_container_type m_packed;
+		[[no_unique_address]] HashType m_hash;
+		[[no_unique_address]] Pred m_pred;
+
+		constexpr sparse_container_type& buckets() { return m_sparse; }
+		constexpr const sparse_container_type& buckets() const { return m_sparse; }
+		constexpr packed_container_type& packed() { return m_packed; }
+		constexpr const packed_container_type& packed() const { return m_packed; }
+		constexpr HashType& hash_function() { return m_hash; }
+		constexpr const HashType& hash_function() const { return m_hash; }
+		constexpr Pred& key_equal_function() { return m_pred; }
+		constexpr const Pred& key_equal_function() const { return m_pred; }
+
+		constexpr size_type bucket_for_hash(size_type hash) const { return hash & (buckets().size() - 1); }
 
 		template<typename LookupKey>
 		constexpr size_type find_index(const LookupKey& key, size_type hash) const
 		{
-			if (m_buckets.empty())
+			if (buckets().empty())
 				return npos;
 
-			Pred equal;
-			for (size_type index = m_buckets[bucket_for_hash(hash)]; index != npos; index = m_next[index])
+			for (size_type index = buckets()[bucket_for_hash(hash)]; index != npos; index = packed()[index].next)
 			{
-				if (equal(m_values[index], key))
+				if (key_equal_function()(packed()[index].value, key))
 					return index;
 			}
 			return npos;
@@ -58,27 +160,26 @@ export namespace Trinex
 		template<typename LookupKey>
 		constexpr size_type find_index(const LookupKey& key) const
 		{
-			return find_index(key, HashType()(key));
+			return find_index(key, hash_function()(key));
 		}
 
 		constexpr void rebuild_buckets(size_type bucket_count)
 		{
-			m_buckets.assign(bucket_count, npos);
-			m_next.resize(m_values.size());
+			buckets().assign(bucket_count, npos);
 
-			for (size_type index = 0; index < m_values.size(); ++index)
+			for (size_type index = 0; index < packed().size(); ++index)
 			{
-				const size_type bucket = HashType()(m_values[index]) & (bucket_count - 1);
-				m_next[index]          = m_buckets[bucket];
-				m_buckets[bucket]      = index;
+				const size_type bucket = hash_function()(packed()[index].value) & (bucket_count - 1);
+				packed()[index].next   = buckets()[bucket];
+				buckets()[bucket]      = index;
 			}
 		}
 
 		constexpr void ensure_capacity_for(size_type count)
 		{
-			if (m_buckets.empty() || count * 8 > m_buckets.size() * 7)
+			if (buckets().empty() || count * 8 > buckets().size() * 7)
 			{
-				size_type bucket_count = m_buckets.empty() ? 8 : m_buckets.size() * 2;
+				size_type bucket_count = buckets().empty() ? 8 : buckets().size() * 2;
 				while (count * 8 > bucket_count * 7)
 					bucket_count *= 2;
 				rebuild_buckets(bucket_count);
@@ -88,35 +189,37 @@ export namespace Trinex
 		constexpr void erase_at(size_type bucket, size_type previous, size_type index)
 		{
 			if (previous == npos)
-				m_buckets[bucket] = m_next[index];
+				buckets()[bucket] = packed()[index].next;
 			else
-				m_next[previous] = m_next[index];
+				packed()[previous].next = packed()[index].next;
 
-			const size_type last = m_values.size() - 1;
+			const size_type last = packed().size() - 1;
 			if (index != last)
 			{
-				const size_type last_bucket = bucket_for_hash(HashType()(m_values[last]));
+				const size_type last_bucket = bucket_for_hash(hash_function()(packed()[last].value));
 				size_type last_previous     = npos;
-				size_type current           = m_buckets[last_bucket];
+				size_type current           = buckets()[last_bucket];
 				while (current != last)
 				{
 					last_previous = current;
-					current       = m_next[current];
+					current       = packed()[current].next;
 				}
 
 				if (last_previous == npos)
-					m_buckets[last_bucket] = index;
+					buckets()[last_bucket] = index;
 				else
-					m_next[last_previous] = index;
+					packed()[last_previous].next = index;
 			}
 
-			m_values.erase_unordered(m_values.begin() + index);
-			m_next.erase_unordered(m_next.begin() + index);
+			packed().erase_unordered(packed().begin() + index);
 		}
 
 	public:
 		DenseHashTable() = default;
-		constexpr DenseHashTable(const AllocatorType& allocator) noexcept : m_values(allocator) {}
+		constexpr DenseHashTable(const AllocatorType& allocator) noexcept
+		    : m_sparse(sparse_container_type(IndexAllocator(allocator)), HashType()),
+		      m_packed(packed_container_type(NodeAllocator(allocator)), Pred())
+		{}
 
 		template<class InputIterator>
 		constexpr DenseHashTable(InputIterator first, InputIterator last)
@@ -125,13 +228,14 @@ export namespace Trinex
 		}
 
 		template<class InputIterator>
-		constexpr DenseHashTable(InputIterator first, InputIterator last, const AllocatorType& allocator) : m_values(allocator)
+		constexpr DenseHashTable(InputIterator first, InputIterator last, const AllocatorType& allocator)
+		    : DenseHashTable(allocator)
 		{
 			insert(first, last);
 		}
 
 		constexpr DenseHashTable(InitializerList<T> list) { insert(list.begin(), list.end()); }
-		constexpr DenseHashTable(InitializerList<T> list, const AllocatorType& allocator) : m_values(allocator)
+		constexpr DenseHashTable(InitializerList<T> list, const AllocatorType& allocator) : DenseHashTable(allocator)
 		{
 			insert(list.begin(), list.end());
 		}
@@ -148,10 +252,10 @@ export namespace Trinex
 			return *this;
 		}
 
-		constexpr iterator begin() { return m_values.begin(); }
-		constexpr const_iterator begin() const { return m_values.cbegin(); }
-		constexpr iterator end() { return m_values.end(); }
-		constexpr const_iterator end() const { return m_values.cend(); }
+		constexpr iterator begin() { return iterator(packed().begin()); }
+		constexpr const_iterator begin() const { return const_iterator(packed().cbegin()); }
+		constexpr iterator end() { return iterator(packed().end()); }
+		constexpr const_iterator end() const { return const_iterator(packed().cend()); }
 		constexpr iterator cbegin() { return begin(); }
 		constexpr const_iterator cbegin() const { return begin(); }
 		constexpr iterator cend() { return end(); }
@@ -165,23 +269,21 @@ export namespace Trinex
 		constexpr reverse_iterator crend() { return rend(); }
 		constexpr const_reverse_iterator crend() const { return rend(); }
 
-		constexpr bool empty() const { return m_values.empty(); }
-		constexpr size_type size() const { return m_values.size(); }
-		constexpr size_type capacity() const { return m_values.capacity(); }
-		constexpr size_type max_size() const { return m_values.max_size(); }
-		constexpr size_type bucket_count() const { return m_buckets.size(); }
+		constexpr bool empty() const { return packed().empty(); }
+		constexpr size_type size() const { return packed().size(); }
+		constexpr size_type capacity() const { return packed().capacity(); }
+		constexpr size_type max_size() const { return packed().max_size(); }
+		constexpr size_type bucket_count() const { return buckets().size(); }
 		constexpr void clear()
 		{
-			m_values.clear();
-			m_next.clear();
-			m_buckets.clear();
+			packed().clear();
+			buckets().clear();
 		}
 
 		constexpr void reserve(size_type count)
 		{
-			m_values.reserve(count);
-			m_next.reserve(count);
-			if (count != 0 && (m_buckets.empty() || count * 8 > m_buckets.size() * 7))
+			packed().reserve(count);
+			if (count != 0 && (buckets().empty() || count * 8 > buckets().size() * 7))
 			{
 				size_type bucket_count = 8;
 				while (count * 8 > bucket_count * 7)
@@ -194,7 +296,7 @@ export namespace Trinex
 		{
 			if (count == 0 && empty())
 			{
-				m_buckets.clear();
+				buckets().clear();
 				return;
 			}
 
@@ -252,31 +354,49 @@ export namespace Trinex
 
 		constexpr Pair<iterator, bool> insert(const T& value)
 		{
-			const size_type hash     = HashType()(value);
+			const size_type hash     = hash_function()(value);
 			const size_type existing = find_index(value, hash);
 			if (existing != npos)
 				return {begin() + existing, false};
 
 			ensure_capacity_for(size() + 1);
 			const size_type bucket = bucket_for_hash(hash);
-			m_values.push_back(value);
-			m_next.push_back(m_buckets[bucket]);
-			m_buckets[bucket] = size() - 1;
+			packed().emplace_back(buckets()[bucket], value);
+			buckets()[bucket] = size() - 1;
 			return {end() - 1, true};
 		}
 
 		constexpr Pair<iterator, bool> insert(T&& value)
 		{
-			const size_type hash     = HashType()(value);
+			const size_type hash     = hash_function()(value);
 			const size_type existing = find_index(value, hash);
 			if (existing != npos)
 				return {begin() + existing, false};
 
 			ensure_capacity_for(size() + 1);
 			const size_type bucket = bucket_for_hash(hash);
-			m_values.push_back(etl::move(value));
-			m_next.push_back(m_buckets[bucket]);
-			m_buckets[bucket] = size() - 1;
+			packed().emplace_back(buckets()[bucket], etl::move(value));
+			buckets()[bucket] = size() - 1;
+			return {end() - 1, true};
+		}
+
+		template<typename LookupKey, typename... Args>
+		    requires requires(const LookupKey& key) {
+			    HashType()(key);
+			    Pred()(etl::declval<const T&>(), key);
+			    T(etl::declval<Args>()...);
+		    }
+		trinex_force_inline constexpr Pair<iterator, bool> emplace_with_key(const LookupKey& key, Args&&... args)
+		{
+			const size_type hash     = hash_function()(key);
+			const size_type existing = find_index(key, hash);
+			if (existing != npos)
+				return {begin() + existing, false};
+
+			ensure_capacity_for(size() + 1);
+			const size_type bucket = bucket_for_hash(hash);
+			packed().emplace_back(buckets()[bucket], etl::forward<Args>(args)...);
+			buckets()[bucket] = size() - 1;
 			return {end() - 1, true};
 		}
 
@@ -301,15 +421,14 @@ export namespace Trinex
 		    }
 		constexpr size_type erase(const LookupKey& key)
 		{
-			if (m_buckets.empty())
+			if (buckets().empty())
 				return 0;
 
-			const size_type bucket = bucket_for_hash(HashType()(key));
-			Pred equal;
-			size_type previous = npos;
-			for (size_type index = m_buckets[bucket]; index != npos; previous = index, index = m_next[index])
+			const size_type bucket = bucket_for_hash(hash_function()(key));
+			size_type previous     = npos;
+			for (size_type index = buckets()[bucket]; index != npos; previous = index, index = packed()[index].next)
 			{
-				if (equal(m_values[index], key))
+				if (key_equal_function()(packed()[index].value, key))
 				{
 					erase_at(bucket, previous, index);
 					return 1;
@@ -320,17 +439,17 @@ export namespace Trinex
 
 		constexpr iterator erase(const_iterator position)
 		{
-			if (position == end())
+			if (position == cend())
 				return end();
 
-			const size_type index  = position - begin();
-			const size_type bucket = bucket_for_hash(HashType()(*position));
+			const size_type index  = position - cbegin();
+			const size_type bucket = bucket_for_hash(hash_function()(*position));
 			size_type previous     = npos;
-			size_type current      = m_buckets[bucket];
+			size_type current      = buckets()[bucket];
 			while (current != index)
 			{
 				previous = current;
-				current  = m_next[current];
+				current  = packed()[current].next;
 			}
 			erase_at(bucket, previous, index);
 			return index < size() ? begin() + index : end();
@@ -338,12 +457,8 @@ export namespace Trinex
 
 		constexpr void swap(DenseHashTable& other)
 		{
-			m_values.swap(other.m_values);
-			m_next.swap(other.m_next);
-			m_buckets.swap(other.m_buckets);
+			m_sparse.swap(other.m_sparse);
+			m_packed.swap(other.m_packed);
 		}
-
-		constexpr container_type& container() { return m_values; }
-		constexpr const container_type& container() const { return m_values; }
 	};
 } // namespace Trinex

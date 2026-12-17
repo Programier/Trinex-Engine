@@ -37,7 +37,7 @@ export namespace Trinex
 	template<>
 	struct Hash<TypeInfo>
 	{
-		usize operator()(const TypeInfo& info) const { return info.runtime ? Hash<const void*>()(info.runtime) : info.hash; }
+		u64 operator()(const TypeInfo& info) const { return info.runtime ? Hash<const void*>()(info.runtime) : info.hash; }
 	};
 
 	namespace type_info_detail
@@ -120,8 +120,8 @@ export namespace Trinex
 		return hash_of(name_of<T>());
 	}
 
-	constexpr usize TypeInfo::hash_of(StringView name)
+	constexpr u64 TypeInfo::hash_of(StringView name)
 	{
-		return Memory::fnv1a(name.data(), name.size());
+		return Memory::fnv1a64(name.data(), name.size());
 	}
 } // namespace Trinex

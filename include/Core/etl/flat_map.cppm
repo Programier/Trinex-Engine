@@ -102,12 +102,12 @@ export namespace Trinex
 
 		constexpr mapped_type& operator[](const key_type& key)
 		{
-			auto it = find(key);
+			return const_cast<mapped_type&>(base_type::emplace_with_lookup(key, key, Value()).first->second);
+		}
 
-			if (it == end())
-				it = insert({key, Value()}).first;
-
-			return const_cast<mapped_type&>(it->second);
+		constexpr mapped_type& operator[](key_type&& key)
+		{
+			return const_cast<mapped_type&>(base_type::emplace_with_lookup(key, etl::move(key), Value()).first->second);
 		}
 
 		using base_type::begin;

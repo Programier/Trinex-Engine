@@ -133,7 +133,6 @@ export namespace Trinex
 
 		constexpr const_iterator erase(const_iterator position) { return m_table.erase(position); }
 		constexpr void swap(DenseSet& other) { m_table.swap(other.m_table); }
-		constexpr const container_type& container() const { return m_table.container(); }
 	};
 
 	template<typename T, typename HashType = Hash<T>, typename Pred = EqualTo<T>,

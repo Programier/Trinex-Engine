@@ -20,8 +20,8 @@ export namespace Trinex
 		void* finish;
 		void* end;
 
-		inline usize size() const { return static_cast<u8*>(finish) - static_cast<u8*>(start); }
-		inline usize capacity() const { return static_cast<u8*>(end) - static_cast<u8*>(start); }
+		inline usize size() const { return start ? static_cast<u8*>(finish) - static_cast<u8*>(start) : 0; }
+		inline usize capacity() const { return start ? static_cast<u8*>(end) - static_cast<u8*>(start) : 0; }
 	};
 
 	template<typename T, typename AllocatorType = HeapAllocator::Adapter<T>>
@@ -257,18 +257,9 @@ export namespace Trinex
 					pointer new_start(allocator().allocate(len));
 					pointer new_finish(new_start);
 
-					try
-					{
-						new_finish = etl::uninitialized_move(old_start, pos, new_start);
-						new_finish = etl::uninitialized_copy(first, last, new_finish);
-						new_finish = etl::uninitialized_move(pos, old_finish, new_finish);
-					}
-					catch (...)
-					{
-						etl::destroy(new_start, new_finish);
-						allocator().deallocate(m_start, len);
-						throw;
-					}
+					new_finish = etl::uninitialized_move(old_start, pos, new_start);
+					new_finish = etl::uninitialized_copy(first, last, new_finish);
+					new_finish = etl::uninitialized_move(pos, old_finish, new_finish);
 
 					etl::destroy(m_start, m_finish);
 					allocator().deallocate(m_start, capacity());
@@ -299,15 +290,13 @@ export namespace Trinex
 		template<typename InputIterator>
 		constexpr void assign_aux(InputIterator first, InputIterator last, etl::input_iterator_tag)
 		{
-			etl::destroy(m_start, m_end);
-
 			pointer cur(m_start);
-			for (; first != last && cur != m_finish; ++cur, ++first)
+			etl::destroy(m_start, m_finish);
+			for (; first != last && cur != m_end; ++cur, ++first)
 				construct_at(cur, *first);
+			m_finish = cur;
 
-			if (first == last)
-				erase_at_end(cur);
-			else
+			if (first != last)
 				range_insert(end(), first, last);
 		}
 
@@ -403,16 +392,8 @@ export namespace Trinex
 		constexpr inline void range_initialize(InputIterator first, InputIterator last)
 		    requires(!is_forward_iterator<InputIterator>)
 		{
-			try
-			{
-				for (; first != last; ++first)
-					emplace_back(*first);
-			}
-			catch (...)
-			{
-				clear();
-				throw;
-			}
+			for (; first != last; ++first)
+				emplace_back(*first);
 		}
 
 		template<typename InputIterator>
@@ -574,7 +555,7 @@ export namespace Trinex
 
 		constexpr inline bool empty() const { return m_start == m_finish; }
 
-		constexpr inline size_type size() const { return m_finish - m_start; }
+		constexpr inline size_type size() const { return m_start ? m_finish - m_start : 0; }
 
 		constexpr inline size_type max_size() const
 		{
@@ -583,7 +564,7 @@ export namespace Trinex
 			return (etl::min) (diffmax, allocmax);
 		}
 
-		constexpr inline size_type capacity() const { return m_end - m_start; }
+		constexpr inline size_type capacity() const { return m_start ? m_end - m_start : 0; }
 
 		constexpr inline void clear()
 		{
@@ -694,7 +675,7 @@ export namespace Trinex
 		}
 
 		template<typename... Args>
-		constexpr reference emplace_back(Args&&... args)
+		trinex_force_inline constexpr reference emplace_back(Args&&... args)
 		{
 			if (m_finish != m_end)
 			{

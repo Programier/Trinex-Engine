@@ -160,11 +160,16 @@ export namespace Trinex
 
 		constexpr const_iterator erase(const_iterator position) { return m_table.erase(position); }
 
-		constexpr mapped_type& operator[](const key_type& key) { return m_table.insert({key, Value()}).first->second; }
+		constexpr mapped_type& operator[](const key_type& key)
+		{
+			return m_table.emplace_with_key(key, key, Value()).first->second;
+		}
 
-		constexpr mapped_type& operator[](key_type&& key) { return m_table.insert({etl::move(key), Value()}).first->second; }
+		constexpr mapped_type& operator[](key_type&& key)
+		{
+			return m_table.emplace_with_key(key, etl::move(key), Value()).first->second;
+		}
 
 		constexpr void swap(DenseMap& other) { m_table.swap(other.m_table); }
-		constexpr const container_type& container() const { return m_table.container(); }
 	};
 } // namespace Trinex

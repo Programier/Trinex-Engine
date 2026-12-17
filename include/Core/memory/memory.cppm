@@ -209,7 +209,27 @@ export namespace Trinex::Memory
 
 	template<typename T>
 	    requires(sizeof(T) == 1 && requires(const T& value) { static_cast<unsigned char>(value); })
-	constexpr u64 fnv1a(const T* data, usize length) noexcept
+	constexpr u32 fnv1a32(const T* data, usize length) noexcept
+	{
+		u32 hash = 2166136261u;
+
+		for (usize i = 0; i < length; ++i)
+		{
+			hash ^= static_cast<unsigned char>(data[i]);
+			hash *= 16777619u;
+		}
+
+		return hash;
+	}
+
+	inline u32 fnv1a32(const void* data, usize length) noexcept
+	{
+		return fnv1a32(static_cast<const unsigned char*>(data), length);
+	}
+
+	template<typename T>
+	    requires(sizeof(T) == 1 && requires(const T& value) { static_cast<unsigned char>(value); })
+	constexpr u64 fnv1a64(const T* data, usize length) noexcept
 	{
 		u64 hash = 14695981039346656037ull;
 
@@ -222,8 +242,32 @@ export namespace Trinex::Memory
 		return hash;
 	}
 
-	inline u64 fnv1a(const void* data, usize length) noexcept
+	inline u64 fnv1a64(const void* data, usize length) noexcept
 	{
-		return fnv1a(static_cast<const unsigned char*>(data), length);
+		return fnv1a64(static_cast<const unsigned char*>(data), length);
+	}
+
+	template<typename T>
+	    requires(sizeof(T) == 1 && requires(const T& value) { static_cast<unsigned char>(value); })
+	constexpr u128 fnv1a128(const T* data, usize length) noexcept
+	{
+		constexpr u128 offset_basis = (u128{0x6C62272E07BB0142ull} << 64) | u128{0x62B821756295C58Dull};
+
+		constexpr u128 prime = (u128{1} << 88) | u128{0x13B};
+
+		u128 hash = offset_basis;
+
+		for (usize i = 0; i < length; ++i)
+		{
+			hash ^= static_cast<unsigned char>(data[i]);
+			hash *= prime;
+		}
+
+		return hash;
+	}
+
+	inline u128 fnv1a128(const void* data, usize length) noexcept
+	{
+		return fnv1a128(static_cast<const unsigned char*>(data), length);
 	}
 } // namespace Trinex::Memory
