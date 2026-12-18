@@ -69,9 +69,12 @@ namespace Trinex::VFS
 			return file->flush();
 		}
 
-		virtual WatchID watch(PathView path, WatchEventType types = WatchEventType::Any, bool recursive = false) { return {}; }
+		virtual WatchHandle watch(PathView path, WatchEventType types = WatchEventType::Any, bool recursive = false)
+		{
+			return {};
+		}
 
-		virtual void unwatch(WatchID id) {}
+		virtual void unwatch(WatchHandle id) {}
 
 		friend class RootFS;
 	};

@@ -16,7 +16,7 @@ export namespace Trinex::VFS
 
 	private:
 		FileSystems m_file_systems;
-		FlatMap<WatchID, Ref<FileSystem>> m_watches;
+		FlatMap<WatchHandle, Ref<FileSystem>> m_watches;
 		Identifier m_next_watch_id = 1;
 
 	public:
@@ -32,8 +32,8 @@ export namespace Trinex::VFS
 		bool walk(PathView path, const WalkCallback& callback, WalkFlags flags = WalkFlags::Default) const override;
 		using FileSystem::walk;
 
-		WatchID watch(PathView path, WatchEventType types = WatchEventType::Any, bool recursive = false) override;
-		void unwatch(WatchID id) override;
+		WatchHandle watch(PathView path, WatchEventType types = WatchEventType::Any, bool recursive = false) override;
+		void unwatch(WatchHandle id) override;
 
 		bool mount(PathView point, PathView path);
 		bool mount(PathView point, Ref<FileSystem> system);

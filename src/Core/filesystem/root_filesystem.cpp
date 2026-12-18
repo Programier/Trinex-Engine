@@ -40,20 +40,19 @@ namespace Trinex::VFS
 
 			bool walk(PathView path, const WalkCallback& callback, WalkFlags flags = WalkFlags::Default) const override
 			{
-				return rootfs()->walk(
-				        m_path / path,
-				        [&callback, redirect_path = m_path](PathView resolved_path, const FileStat& stat) {
-					        return callback(resolved_path.remove_prefix(redirect_path), stat);
-				        },
-				        flags);
+				auto lambda = [&callback, redirect_path = m_path](PathView resolved_path, const FileStat& stat) {
+					return callback(resolved_path.remove_prefix(redirect_path), stat);
+				};
+
+				return rootfs()->walk(m_path / path, lambda, flags);
 			}
 
-			WatchID watch(PathView path, WatchEventType types, bool recursive) override
+			WatchHandle watch(PathView path, WatchEventType types, bool recursive) override
 			{
 				return rootfs()->watch(m_path / path, types, recursive);
 			}
 
-			void unwatch(WatchID id) override { rootfs()->unwatch(id); }
+			void unwatch(WatchHandle id) override { rootfs()->unwatch(id); }
 		};
 	} // namespace
 
@@ -169,18 +168,17 @@ namespace Trinex::VFS
 		Path mount_point;
 		if (FileSystem* fs = resolve(path, &mount_point))
 		{
-			return fs->walk(
-			        path,
-			        [&callback, &mount_point](PathView relative_path, const FileStat& stat) {
-				        return callback(mount_point / relative_path, stat);
-			        },
-			        flags);
+			auto lambda = [&callback, &mount_point](PathView relative_path, const FileStat& stat) {
+				return callback(mount_point / relative_path, stat);
+			};
+
+			return fs->walk(path, lambda, flags);
 		}
 
 		return false;
 	}
 
-	WatchID RootFS::watch(PathView path, WatchEventType types, bool recursive)
+	WatchHandle RootFS::watch(PathView path, WatchEventType types, bool recursive)
 	{
 		Path mount_point;
 
@@ -189,7 +187,7 @@ namespace Trinex::VFS
 		if (system == nullptr)
 			return {};
 
-		const WatchID id = system->watch(path, types, recursive);
+		const WatchHandle id = system->watch(path, types, recursive);
 
 		if (!id.is_valid())
 			return {};
@@ -198,7 +196,7 @@ namespace Trinex::VFS
 		return id;
 	}
 
-	void RootFS::unwatch(WatchID id)
+	void RootFS::unwatch(WatchHandle id)
 	{
 		auto it = m_watches.find(id);
 
@@ -240,7 +238,7 @@ namespace Trinex::VFS
 		if (it == m_file_systems.end())
 			return false;
 
-		Array<WatchID> watches;
+		Array<WatchHandle> watches;
 
 		for (const auto& [id, system] : m_watches.container())
 		{
@@ -250,7 +248,7 @@ namespace Trinex::VFS
 			}
 		}
 
-		for (WatchID id : watches)
+		for (WatchHandle id : watches)
 		{
 			unwatch(id);
 		}

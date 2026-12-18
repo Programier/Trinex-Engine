@@ -18,7 +18,6 @@ export import :FlatSet;
 export import :FlatMap;
 export import :Functional;
 export import :Handle;
-export import :ID;
 export import :InitializerList;
 export import :Invoker;
 export import :Iterator;

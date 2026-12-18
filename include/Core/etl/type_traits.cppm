@@ -81,12 +81,18 @@ export namespace Trinex::etl
 	using std::is_swappable;
 	using std::is_swappable_v;
 	using std::is_trivially_copyable_v;
+	using std::is_trivially_default_constructible;
+	using std::is_trivially_default_constructible_v;
 	using std::is_trivially_destructible_v;
+	using std::is_unsigned;
+	using std::is_unsigned_v;
 	using std::is_void;
 	using std::is_void_v;
 	using std::is_volatile;
 	using std::is_volatile_v;
 	using std::remove_const_t;
+	using std::remove_cv;
+	using std::remove_cv_t;
 	using std::remove_cvref_t;
 	using std::remove_pointer_t;
 	using std::remove_reference_t;

@@ -64,5 +64,5 @@ export namespace Trinex::VFS
 		u64 created_time  = 0;
 	};
 
-	using WatchID = etl::ID<class Watcher>;
+	using WatchHandle = LinearHandle<class Watcher>;
 } // namespace Trinex::VFS

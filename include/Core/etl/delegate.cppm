@@ -3,6 +3,7 @@ export import :Concepts;
 export import :Storage;
 export import :Utility;
 export import :TypeTraits;
+export import :Functional;
 
 export namespace Trinex
 {
@@ -13,32 +14,114 @@ export namespace Trinex
 	class DelegateRef<R(Args...)>
 	{
 	private:
-		void* m_object                = nullptr;
-		R (*m_caller)(void*, Args...) = nullptr;
+		template<typename...>
+		struct Types
+		{
+		};
+
+		using ErasedFunction = void (*)();
+
+		union Storage
+		{
+			void* object = nullptr;
+			ErasedFunction function;
+		};
+
+		using Caller = R (*)(Storage, Args&&...);
+
+		Storage m_storage{};
+		Caller m_caller = nullptr;
+
+		template<typename F, typename... A>
+		static R invoke(F& func, A&&... args)
+		{
+			if constexpr (etl::is_void_v<R>)
+				etl::invoke(func, static_cast<A&&>(args)...);
+			else
+				return etl::invoke(func, static_cast<A&&>(args)...);
+		}
+
+		template<typename F, bool Stateless, typename... Used, typename... Rest>
+		static consteval Caller make_caller(Types<Used...>, Types<Rest...>)
+		{
+			if constexpr (etl::is_invocable_r_v<R, F&, Used...>)
+			{
+				return +[](Storage storage, Used&&... args, Rest&&...) -> R {
+					if constexpr (Stateless)
+					{
+						F func{};
+						return invoke(func, static_cast<Used&&>(args)...);
+					}
+					else if constexpr (etl::is_function_v<F>)
+					{
+						return invoke(*reinterpret_cast<F*>(storage.function), static_cast<Used&&>(args)...);
+					}
+					else
+					{
+						return invoke(*static_cast<F*>(storage.object), static_cast<Used&&>(args)...);
+					}
+				};
+			}
+			else
+			{
+				return nullptr;
+			}
+		}
+
+		template<typename F, bool Stateless, typename... Used>
+		static consteval Caller find_caller(Types<Used...> used, Types<> rest)
+		{
+			return make_caller<F, Stateless>(used, rest);
+		}
+
+		template<typename F, bool Stateless, typename... Used, typename First, typename... Rest>
+		static consteval Caller find_caller(Types<Used...> used, Types<First, Rest...> rest)
+		{
+			constexpr auto next = find_caller<F, Stateless>(Types<Used..., First>{}, Types<Rest...>{});
+
+			if constexpr (next != nullptr)
+				return next;
+			else
+				return make_caller<F, Stateless>(used, rest);
+		}
+
+		template<typename F, bool Stateless = false>
+		static constexpr Caller caller = find_caller<F, Stateless>(Types<>{}, Types<Args...>{});
 
 	public:
 		constexpr DelegateRef() noexcept = default;
 		constexpr DelegateRef(null) noexcept {}
 
+		// Non-owning callable reference.
 		template<typename F>
-		    requires(!etl::same_as<etl::remove_cvref_t<F>, DelegateRef> && etl::is_invocable_r_v<R, F&, Args...>)
-		DelegateRef(F&& func) noexcept
-		    : m_object(const_cast<void*>(static_cast<const void*>(__builtin_addressof(func)))),
-		      m_caller([](void* object, Args... args) -> R {
-			      using Fn = etl::remove_reference_t<F>;
-			      if constexpr (etl::is_void_v<R>)
-			      {
-				      (*static_cast<Fn*>(object))(static_cast<Args&&>(args)...);
-			      }
-			      else
-			      {
-				      return (*static_cast<Fn*>(object))(static_cast<Args&&>(args)...);
-			      }
-		      })
+		    requires(!etl::is_same_v<etl::remove_cvref_t<F>, DelegateRef> && !etl::is_volatile_v<F>
+		             && !etl::is_function_v<etl::remove_pointer_t<etl::remove_cv_t<F>>> && caller<F> != nullptr)
+		DelegateRef(F& func) noexcept
+		    : m_storage{.object = const_cast<void*>(static_cast<const void*>(etl::addressof(func)))}, m_caller(caller<F>)
 		{}
 
-		R operator()(Args... args) const { return m_caller(m_object, static_cast<Args&&>(args)...); }
+		// Free function.
+		template<typename F>
+		    requires(etl::is_function_v<F> && caller<F> != nullptr)
+		DelegateRef(F* func) noexcept
+		{
+			if (func)
+			{
+				m_storage.function = reinterpret_cast<ErasedFunction>(func);
+				m_caller           = caller<F>;
+			}
+		}
 
+		// Temporary stateless callable.
+		template<typename F>
+		    requires(!etl::is_lvalue_reference_v<F> && etl::is_empty_v<etl::remove_cvref_t<F>>
+		             && etl::is_trivially_default_constructible_v<etl::remove_cvref_t<F>>
+		             && etl::is_trivially_destructible_v<etl::remove_cvref_t<F>>
+		             && caller<etl::remove_cvref_t<F>, true> != nullptr)
+		DelegateRef(F&&) noexcept : m_caller(caller<etl::remove_cvref_t<F>, true>)
+		{}
+
+		R operator()(Args... args) const { return m_caller(m_storage, static_cast<Args&&>(args)...); }
 		explicit operator bool() const noexcept { return m_caller != nullptr; }
 	};
 
