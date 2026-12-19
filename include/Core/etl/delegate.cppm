@@ -89,6 +89,9 @@ export namespace Trinex
 		static constexpr Caller caller = find_caller<F, Stateless>(Types<>{}, Types<Args...>{});
 
 	public:
+		template<typename F>
+		static constexpr bool is_compatible = caller<F> != nullptr;
+
 		constexpr DelegateRef() noexcept = default;
 		constexpr DelegateRef(null) noexcept {}
 
@@ -141,6 +144,15 @@ export namespace Trinex
 		{
 			Method method;
 			T* object;
+
+			template<typename... Args>
+			    requires requires(Method member, T* instance, Args&&... args) {
+				    (instance->*member)(static_cast<Args&&>(args)...);
+			    }
+			decltype(auto) operator()(Args&&... args) const
+			{
+				return (object->*method)(static_cast<Args&&>(args)...);
+			}
 		};
 
 		template<typename F>
@@ -253,6 +265,11 @@ export namespace Trinex
 		using FunctionPtr = R (*)(Args...);
 
 	private:
+		template<typename...>
+		struct Types
+		{
+		};
+
 		struct ContextManager
 		{
 			R (*invoke)(const Delegate*, Args...);
@@ -264,20 +281,96 @@ export namespace Trinex
 		const ContextManager* m_manager = nullptr;
 
 	private:
+		template<typename F>
+		static constexpr bool is_compatible = DelegateRef<R(Args...)>::template is_compatible<F>;
+
+		using Invoker = R (*)(const Delegate*, Args...);
+
+		template<typename F, typename... A>
+		static R invoke(F& function, A&&... args)
+		{
+			if constexpr (etl::is_void_v<R>)
+				etl::invoke(function, static_cast<A&&>(args)...);
+			else
+				return etl::invoke(function, static_cast<A&&>(args)...);
+		}
+
+		template<typename F>
+		struct InlineAccessor
+		{
+			static F& get(const Delegate* delegate) noexcept { return delegate->m_context.as<F>(); }
+		};
+
+		template<typename F>
+		struct HeapAccessor
+		{
+			static F& get(const Delegate* delegate) noexcept { return *delegate->m_context.as<F*>(); }
+		};
+
+		template<typename F>
+		struct FunctionAccessor
+		{
+			static F& get(const Delegate* delegate) noexcept { return *delegate->m_context.as<F*>(); }
+		};
+
+		template<auto function>
+		struct StaticFunctionAccessor
+		{
+			static constexpr decltype(auto) get(const Delegate*) noexcept { return (function); }
+		};
+
+		template<auto method, typename T>
+		struct StaticMethodAccessor
+		{
+			using MethodContext = PointerMethodContext<decltype(method), T>;
+
+			static MethodContext get(const Delegate* delegate) noexcept { return {method, delegate->m_context.as<T*>()}; }
+		};
+
+		template<typename Method, typename T>
+		struct MethodAccessor
+		{
+			using MethodContext = PointerMethodContext<Method, T>;
+
+			static MethodContext& get(const Delegate* delegate) noexcept { return delegate->m_context.as<MethodContext>(); }
+		};
+
+		template<typename F, typename Accessor, typename... Used, typename... Rest>
+		static consteval Invoker make_invoker(Types<Used...>, Types<Rest...>)
+		{
+			if constexpr (etl::is_invocable_r_v<R, F&, Used...>)
+			{
+				return +[](const Delegate* delegate, Used... args, Rest...) -> R {
+					auto&& function = Accessor::get(delegate);
+					return invoke(function, static_cast<Used&&>(args)...);
+				};
+			}
+
+			return nullptr;
+		}
+
+		template<typename F, typename Accessor, typename... Used>
+		static consteval Invoker find_invoker(Types<Used...> used, Types<> rest)
+		{
+			return make_invoker<F, Accessor>(used, rest);
+		}
+
+		template<typename F, typename Accessor, typename... Used, typename First, typename... Rest>
+		static consteval Invoker find_invoker(Types<Used...> used, Types<First, Rest...> rest)
+		{
+			constexpr Invoker next = find_invoker<F, Accessor>(Types<Used..., First>{}, Types<Rest...>{});
+
+			if constexpr (next != nullptr)
+				return next;
+			else
+				return make_invoker<F, Accessor>(used, rest);
+		}
+
 		template<auto func>
 		static const ContextManager* static_function_manager()
 		{
 			static const ContextManager manager = {
-			        .invoke = [](const Delegate*, Args... args) -> R {
-				        if constexpr (etl::is_void_v<R>)
-				        {
-					        func(etl::forward<Args>(args)...);
-				        }
-				        else
-				        {
-					        return func(etl::forward<Args>(args)...);
-				        }
-			        },
+			        .invoke  = find_invoker<decltype(func), StaticFunctionAccessor<func>>(Types<>{}, Types<Args...>{}),
 			        .copy    = DelegateBase::dummy,
 			        .move    = DelegateBase::dummy,
 			        .release = DelegateBase::dummy,
@@ -286,21 +379,13 @@ export namespace Trinex
 			return &manager;
 		}
 
+		template<typename Function>
 		static const ContextManager* pointer_function_manager()
 		{
 			static const ContextManager manager = {
-			        .invoke = [](const Delegate* delegate, Args... args) -> R {
-				        if constexpr (etl::is_void_v<R>)
-				        {
-					        delegate->m_context.as<R (*)(Args...)>()(etl::forward<Args>(args)...);
-				        }
-				        else
-				        {
-					        return delegate->m_context.as<R (*)(Args...)>()(etl::forward<Args>(args)...);
-				        }
-			        },
-			        .copy    = DelegateBase::static_copy_of<R (*)(Args...)>,
-			        .move    = DelegateBase::static_move_of<R (*)(Args...)>,
+			        .invoke  = find_invoker<Function, FunctionAccessor<Function>>(Types<>{}, Types<Args...>{}),
+			        .copy    = DelegateBase::static_copy_of<Function*>,
+			        .move    = DelegateBase::static_move_of<Function*>,
 			        .release = DelegateBase::dummy,
 			};
 
@@ -311,17 +396,8 @@ export namespace Trinex
 		static const ContextManager* static_method_manager()
 		{
 			static const ContextManager manager = {
-			        .invoke = [](const Delegate* delegate, Args... args) -> R {
-				        T* object = delegate->m_context.as<T*>();
-				        if constexpr (etl::is_void_v<R>)
-				        {
-					        (object->*method)(etl::forward<Args>(args)...);
-				        }
-				        else
-				        {
-					        return (object->*method)(etl::forward<Args>(args)...);
-				        }
-			        },
+			        .invoke = find_invoker<PointerMethodContext<decltype(method), T>, StaticMethodAccessor<method, T>>(
+			                Types<>{}, Types<Args...>{}),
 			        .copy    = DelegateBase::context_copy_of<T>,
 			        .move    = DelegateBase::static_move_of<T*>,
 			        .release = DelegateBase::context_release_of<T>,
@@ -336,17 +412,7 @@ export namespace Trinex
 			using MethodContext = PointerMethodContext<Method, T>;
 
 			static const ContextManager manager = {
-			        .invoke = [](const Delegate* delegate, Args... args) -> R {
-				        auto [method, object] = delegate->m_context.as<MethodContext>();
-				        if constexpr (etl::is_void_v<R>)
-				        {
-					        (object->*method)(etl::forward<Args>(args)...);
-				        }
-				        else
-				        {
-					        return (object->*method)(etl::forward<Args>(args)...);
-				        }
-			        },
+			        .invoke  = find_invoker<MethodContext, MethodAccessor<Method, T>>(Types<>{}, Types<Args...>{}),
 			        .copy    = DelegateBase::method_context_copy_of<Method, T>,
 			        .move    = DelegateBase::static_move_of<MethodContext>,
 			        .release = DelegateBase::method_context_release_of<Method, T>,
@@ -359,17 +425,7 @@ export namespace Trinex
 		static const ContextManager* static_lambda_manager()
 		{
 			static const ContextManager manager = {
-			        .invoke = [](const Delegate* delegate, Args... args) -> R {
-				        F& context = delegate->m_context.as<F>();
-				        if constexpr (etl::is_void_v<R>)
-				        {
-					        context(etl::forward<Args>(args)...);
-				        }
-				        else
-				        {
-					        return context(etl::forward<Args>(args)...);
-				        }
-			        },
+			        .invoke  = find_invoker<F, InlineAccessor<F>>(Types<>{}, Types<Args...>{}),
 			        .copy    = DelegateBase::static_copy_of<F>,
 			        .move    = DelegateBase::static_move_of<F>,
 			        .release = DelegateBase::static_destroy_of<F>,
@@ -382,17 +438,7 @@ export namespace Trinex
 		static const ContextManager* heap_lambda_manager()
 		{
 			static const ContextManager manager = {
-			        .invoke = [](const Delegate* delegate, Args... args) -> R {
-				        F* context = delegate->m_context.as<F*>();
-				        if constexpr (etl::is_void_v<R>)
-				        {
-					        (*context)(etl::forward<Args>(args)...);
-				        }
-				        else
-				        {
-					        return (*context)(etl::forward<Args>(args)...);
-				        }
-			        },
+			        .invoke = find_invoker<F, HeapAccessor<F>>(Types<>{}, Types<Args...>{}),
 
 			        .copy    = DelegateBase::heap_copy_of<F>,
 			        .move    = DelegateBase::heap_move_of<F>,
@@ -404,11 +450,17 @@ export namespace Trinex
 
 	public:
 		constexpr Delegate() noexcept = default;
+		constexpr Delegate(null) noexcept {}
 
-		Delegate(FunctionPtr func) noexcept { bind(func); }
+		template<typename Function>
+		    requires(etl::is_function_v<Function> && is_compatible<Function>)
+		Delegate(Function* func) noexcept
+		{
+			bind(func);
+		}
 
 		template<auto func>
-		    requires(!etl::is_member_function_pointer_v<decltype(func)> && etl::is_invocable_r_v<R, decltype(func), Args...>)
+		    requires(!etl::is_member_function_pointer_v<decltype(func)> && is_compatible<decltype(func)>)
 		Delegate(DelegateTag<func>) noexcept
 		{
 			bind<func>();
@@ -416,7 +468,7 @@ export namespace Trinex
 
 		template<auto method, typename T>
 		    requires(!etl::is_volatile_v<T> && etl::is_member_function_pointer_v<decltype(method)>
-		             && etl::is_invocable_r_v<R, decltype(method), T&, Args...>)
+		             && is_compatible<PointerMethodContext<decltype(method), T>>)
 		Delegate(T* object, DelegateTag<method>) noexcept
 		{
 			bind<method>(object);
@@ -424,7 +476,7 @@ export namespace Trinex
 
 		template<typename T, typename Method>
 		    requires(etl::is_member_function_pointer_v<etl::decay_t<Method>>
-		             && etl::is_invocable_r_v<R, etl::decay_t<Method>, T*, Args...>)
+		             && is_compatible<PointerMethodContext<etl::decay_t<Method>, T>>)
 		Delegate(T* object, Method&& method) noexcept
 		{
 			bind(object, etl::forward<Method>(method));
@@ -432,16 +484,21 @@ export namespace Trinex
 
 		template<typename F>
 		    requires(!etl::same_as<etl::decay_t<F>, Delegate> && !etl::is_member_function_pointer_v<etl::decay_t<F>>
-		             && etl::is_invocable_r_v<R, etl::decay_t<F>&, Args...>)
+		             && etl::is_copy_constructible_v<etl::decay_t<F>> && is_compatible<etl::decay_t<F>>)
 		Delegate(F&& func)
 		{
 			bind(etl::forward<F>(func));
 		}
 
-		static Delegate from(FunctionPtr func) noexcept { return Delegate(func); }
+		template<typename Function>
+		    requires(etl::is_function_v<Function> && is_compatible<Function>)
+		static Delegate from(Function* func) noexcept
+		{
+			return Delegate(func);
+		}
 
 		template<auto func>
-		    requires(!etl::is_member_function_pointer_v<decltype(func)> && etl::is_invocable_r_v<R, decltype(func), Args...>)
+		    requires(!etl::is_member_function_pointer_v<decltype(func)> && is_compatible<decltype(func)>)
 		static Delegate from() noexcept
 		{
 			return Delegate(DelegateTag<func>{});
@@ -449,7 +506,7 @@ export namespace Trinex
 
 		template<auto method, typename T>
 		    requires(!etl::is_volatile_v<T> && etl::is_member_function_pointer_v<decltype(method)>
-		             && etl::is_invocable_r_v<R, decltype(method), T&, Args...>)
+		             && is_compatible<PointerMethodContext<decltype(method), T>>)
 		static Delegate from(T* object) noexcept
 		{
 			return Delegate(object, DelegateTag<method>{});
@@ -457,7 +514,7 @@ export namespace Trinex
 
 		template<typename T, typename Method>
 		    requires(etl::is_member_function_pointer_v<etl::decay_t<Method>>
-		             && etl::is_invocable_r_v<R, etl::decay_t<Method>, T*, Args...>)
+		             && is_compatible<PointerMethodContext<etl::decay_t<Method>, T>>)
 		static Delegate from(T* object, Method&& method) noexcept
 		{
 			return Delegate(object, etl::forward<Method>(method));
@@ -465,7 +522,7 @@ export namespace Trinex
 
 		template<typename F>
 		    requires(!etl::same_as<etl::decay_t<F>, Delegate> && !etl::is_member_function_pointer_v<etl::decay_t<F>>
-		             && etl::is_invocable_r_v<R, etl::decay_t<F>&, Args...>)
+		             && etl::is_copy_constructible_v<etl::decay_t<F>> && is_compatible<etl::decay_t<F>>)
 		static Delegate from(F&& func)
 		{
 			return Delegate(etl::forward<F>(func));
@@ -531,8 +588,15 @@ export namespace Trinex
 			return *this;
 		}
 
+		Delegate& operator=(null) noexcept
+		{
+			reset();
+			return *this;
+		}
+
 		template<typename F>
-		    requires(!etl::same_as<etl::remove_cvref_t<F>, Delegate> && etl::is_invocable_r_v<R, etl::decay_t<F>&, Args...>)
+		    requires(!etl::same_as<etl::remove_cvref_t<F>, Delegate> && etl::is_copy_constructible_v<etl::decay_t<F>>
+		             && is_compatible<etl::decay_t<F>>)
 		Delegate& operator=(F&& func)
 		{
 			bind(etl::forward<F>(func));
@@ -540,7 +604,7 @@ export namespace Trinex
 		}
 
 		template<auto func>
-		    requires(!etl::is_member_function_pointer_v<decltype(func)> && etl::is_invocable_r_v<R, decltype(func), Args...>)
+		    requires(!etl::is_member_function_pointer_v<decltype(func)> && is_compatible<decltype(func)>)
 		Delegate& operator=(DelegateTag<func>) noexcept
 		{
 			bind<func>();
@@ -558,6 +622,16 @@ export namespace Trinex
 			}
 		}
 
+		void swap(Delegate& other) noexcept
+		{
+			if (this == &other)
+				return;
+
+			Delegate temporary(etl::move(*this));
+			*this = etl::move(other);
+			other = etl::move(temporary);
+		}
+
 		[[nodiscard]]
 		explicit operator bool() const noexcept
 		{
@@ -567,7 +641,7 @@ export namespace Trinex
 		R operator()(Args... args) const { return m_manager->invoke(this, etl::forward<Args>(args)...); }
 
 		template<auto func>
-		    requires(!etl::is_member_function_pointer_v<decltype(func)> && etl::is_invocable_r_v<R, decltype(func), Args...>)
+		    requires(!etl::is_member_function_pointer_v<decltype(func)> && is_compatible<decltype(func)>)
 		void bind() noexcept
 		{
 			reset();
@@ -575,20 +649,22 @@ export namespace Trinex
 			m_manager = static_function_manager<func>();
 		}
 
-		void bind(R (*func)(Args...)) noexcept
+		template<typename Function>
+		    requires(etl::is_function_v<Function> && is_compatible<Function>)
+		void bind(Function* func) noexcept
 		{
 			reset();
 
 			if (func == nullptr)
 				return;
 
-			m_context.as<R (*)(Args...)>() = func;
-			m_manager                      = pointer_function_manager();
+			m_context.as<Function*>() = func;
+			m_manager                 = pointer_function_manager<Function>();
 		}
 
 		template<auto method, typename T>
 		    requires(!etl::is_volatile_v<T> && etl::is_member_function_pointer_v<decltype(method)>
-		             && etl::is_invocable_r_v<R, decltype(method), T&, Args...>)
+		             && is_compatible<PointerMethodContext<decltype(method), T>>)
 		void bind(T* object) noexcept
 		{
 			reset();
@@ -604,7 +680,7 @@ export namespace Trinex
 		}
 
 		template<typename T, typename Method>
-		    requires(etl::is_member_function_pointer_v<Method> && etl::is_invocable_r_v<R, Method, T*, Args...>)
+		    requires(etl::is_member_function_pointer_v<Method> && is_compatible<PointerMethodContext<Method, T>>)
 		void bind(T* object, Method method) noexcept
 		{
 			reset();
@@ -620,8 +696,8 @@ export namespace Trinex
 		}
 
 		template<typename F>
-		    requires(!etl::same_as<etl::remove_cvref_t<F>, Delegate> && etl::is_invocable_r_v<R, etl::decay_t<F>&, Args...>
-		             && !etl::is_convertible_v<etl::decay_t<F>, FunctionPtr>)
+		    requires(!etl::same_as<etl::remove_cvref_t<F>, Delegate> && etl::is_copy_constructible_v<etl::decay_t<F>>
+		             && is_compatible<etl::decay_t<F>> && !etl::is_convertible_v<etl::decay_t<F>, FunctionPtr>)
 		void bind(F&& func)
 		{
 			using Callable = etl::decay_t<F>;
@@ -641,8 +717,8 @@ export namespace Trinex
 		}
 
 		template<typename F>
-		    requires(!etl::same_as<etl::remove_cvref_t<F>, Delegate> && etl::is_invocable_r_v<R, etl::decay_t<F>&, Args...>
-		             && etl::is_convertible_v<etl::decay_t<F>, FunctionPtr>)
+		    requires(!etl::same_as<etl::remove_cvref_t<F>, Delegate> && etl::is_copy_constructible_v<etl::decay_t<F>>
+		             && is_compatible<etl::decay_t<F>> && etl::is_convertible_v<etl::decay_t<F>, FunctionPtr>)
 		void bind(F&& func) noexcept
 		{
 			bind(static_cast<FunctionPtr>(etl::forward<F>(func)));
