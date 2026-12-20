@@ -23,11 +23,9 @@ export namespace Trinex
 		{
 			DelegateType delegate;
 			SignalConnection connection;
-			bool connected = true;
 
 			Entry(DelegateType&& callback, SignalConnection handle) : delegate(etl::move(callback)), connection(handle) {}
-
-			[[nodiscard]] explicit operator bool() const noexcept { return connected; }
+			[[nodiscard]] explicit operator bool() const noexcept { return connection.valid(); }
 		};
 
 		struct Broadcast
@@ -82,20 +80,6 @@ export namespace Trinex
 			{
 				if (entry.connection == connection)
 					return &entry;
-			}
-
-			return nullptr;
-		}
-
-		static Entry* find(Broadcast* broadcast, SignalConnection connection) noexcept
-		{
-			if (!broadcast)
-				return nullptr;
-
-			for (typename Broadcast::Add* add = broadcast->adds; add; add = add->next)
-			{
-				if (add->entry.connection == connection)
-					return &add->entry;
 			}
 
 			return nullptr;
@@ -183,15 +167,12 @@ export namespace Trinex
 				return false;
 
 			Entry* entry = find(m_entries, connection);
-			if (!entry)
-				entry = find(m_broadcast, connection);
 
 			if (!entry || !*entry)
 				return false;
 
 			if (m_broadcast)
 			{
-				entry->connected = false;
 				m_broadcast->remove(connection);
 			}
 			else

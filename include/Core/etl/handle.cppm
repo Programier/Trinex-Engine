@@ -22,8 +22,8 @@ export namespace Trinex
 		explicit constexpr LinearHandleBase(Value value) noexcept : m_value(value) {}
 
 		[[nodiscard]] constexpr Value value() const noexcept { return m_value; }
-		[[nodiscard]] constexpr bool is_valid() const noexcept { return m_value != invalid; }
-		[[nodiscard]] explicit constexpr operator bool() const noexcept { return is_valid(); }
+		[[nodiscard]] constexpr bool valid() const noexcept { return m_value != invalid; }
+		[[nodiscard]] explicit constexpr operator bool() const noexcept { return valid(); }
 		[[nodiscard]] explicit constexpr operator Value() const noexcept { return m_value; }
 		constexpr void reset() noexcept { m_value = invalid; }
 
@@ -99,8 +99,8 @@ export namespace Trinex
 		[[nodiscard]] constexpr Value value() const noexcept { return m_value; }
 		[[nodiscard]] constexpr Value index() const noexcept { return m_value & index_mask; }
 		[[nodiscard]] constexpr Value generation() const noexcept { return m_value >> index_bits; }
-		[[nodiscard]] constexpr bool is_valid() const noexcept { return index() != invalid; }
-		[[nodiscard]] explicit constexpr operator bool() const noexcept { return is_valid(); }
+		[[nodiscard]] constexpr bool valid() const noexcept { return index() != invalid; }
+		[[nodiscard]] explicit constexpr operator bool() const noexcept { return valid(); }
 		[[nodiscard]] explicit constexpr operator Value() const noexcept { return m_value; }
 		constexpr void reset() noexcept { m_value = invalid; }
 

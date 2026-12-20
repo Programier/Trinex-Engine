@@ -189,7 +189,7 @@ namespace Trinex::VFS
 
 		const WatchHandle id = system->watch(path, types, recursive);
 
-		if (!id.is_valid())
+		if (!id.valid())
 			return {};
 
 		m_watches.insert({id, Ref<FileSystem>::retain(system)});
