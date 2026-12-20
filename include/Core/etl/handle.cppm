@@ -11,7 +11,7 @@ export namespace Trinex
 	{
 		static_assert(etl::is_unsigned_v<Value>, "A handle value must be an unsigned integer type.");
 
-	private:
+	protected:
 		static Atomic<Value>* allocator() noexcept;
 
 	public:

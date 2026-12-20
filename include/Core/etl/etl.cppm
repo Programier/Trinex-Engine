@@ -26,6 +26,7 @@ export import :List;
 export import :Map;
 export import :Memory;
 export import :SourceLocation;
+export import :Signal;
 export import :Span;
 export import :SparceArray;
 export import :StaticArray;
