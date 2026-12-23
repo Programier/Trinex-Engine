@@ -5,10 +5,64 @@ export import :Handle;
 
 export namespace Trinex
 {
+	using SignalConnection = LinearHandle<struct SignalConnectionHandle>;
+
 	template<typename>
 	class Signal;
 
-	using SignalConnection = LinearHandle<struct SignalConnectionHandle>;
+	template<typename>
+	class SignalView;
+
+	template<typename... Args>
+	class SignalView<void(Args...)>
+	{
+	public:
+		using SignalType   = Signal<void(Args...)>;
+		using DelegateType = typename SignalType::DelegateType;
+
+	private:
+		SignalType* m_signal;
+
+	public:
+		constexpr explicit SignalView(SignalType& signal) noexcept : m_signal(&signal) {}
+
+		SignalConnection connect(DelegateType callback) const { return m_signal->connect(etl::move(callback)); }
+
+		template<auto Function>
+		SignalConnection connect() const
+		{
+			return m_signal->template connect<Function>();
+		}
+
+		template<auto Method, typename T>
+		SignalConnection connect(T* object) const
+		{
+			return m_signal->template connect<Method>(object);
+		}
+
+		bool disconnect(SignalConnection connection) const noexcept { return m_signal->disconnect(connection); }
+
+		[[nodiscard]]
+		bool contains(SignalConnection connection) const noexcept
+		{
+			return m_signal->contains(connection);
+		}
+
+		[[nodiscard]]
+		bool empty() const noexcept
+		{
+			return m_signal->empty();
+		}
+
+		[[nodiscard]]
+		explicit operator bool() const noexcept
+		{
+			return !empty();
+		}
+	};
+
+	template<typename Signature>
+	SignalView(Signal<Signature>&) -> SignalView<Signature>;
 
 	template<typename... Args>
 	class Signal<void(Args...)>
@@ -196,13 +250,9 @@ export namespace Trinex
 				if (entry)
 				{
 					SignalConnection connection = entry.connection;
-					entry.connected             = false;
 					m_broadcast->remove(connection);
 				}
 			}
-
-			for (typename Broadcast::Add* add = m_broadcast->adds; add; add = add->next)
-				add->entry.connected = false;
 		}
 
 		[[nodiscard]]
@@ -222,6 +272,12 @@ export namespace Trinex
 		explicit operator bool() const noexcept
 		{
 			return !empty();
+		}
+
+		[[nodiscard]]
+		constexpr auto view() & noexcept
+		{
+			return SignalView<void(Args...)>{*this};
 		}
 
 		void publish(Args... args)
